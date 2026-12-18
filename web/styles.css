@@ -352,6 +352,8 @@ button:focus-visible,.nav-item:focus-visible,.tab-btn:focus-visible,.card-add:fo
   box-shadow:inset 0 1px 0 rgba(255,255,255,.03);
 }
 .btn-ghost:hover{background:var(--s3);border-color:var(--bd2)}
+.listening{background:var(--ac2)!important;border-color:var(--ac)!important;color:var(--t1)!important;box-shadow:0 0 0 3px var(--ac2)!important;animation:pulse-listening 1.4s ease-in-out infinite}
+@keyframes pulse-listening{0%,100%{opacity:1}50%{opacity:.65}}
 .btn-danger{
   background:var(--rd);color:var(--red);border:1px solid rgba(var(--red-rgb),.32);
 }
@@ -403,6 +405,7 @@ button:focus-visible,.nav-item:focus-visible,.tab-btn:focus-visible,.card-add:fo
 }
 .card.is-live .card-av{box-shadow:0 0 0 2px var(--bg),0 0 0 1.5px var(--green)}
 .card.cookie-dead .card-av{box-shadow:0 0 0 2px var(--bg),0 0 0 1.5px var(--red)}
+.card.cookie-blocked .card-av{box-shadow:0 0 0 2px var(--bg),0 0 0 1.5px var(--red)}
 .card-av img{width:100%;height:100%;object-fit:cover;border-radius:12px}
 .card-id{min-width:0}
 .card-name-row{display:flex;align-items:center;gap:6px;min-width:0;margin-bottom:3px}
@@ -417,6 +420,7 @@ button:focus-visible,.nav-item:focus-visible,.tab-btn:focus-visible,.card-add:fo
 .card-expired .material-icons-round{font-size:11px}
 .card.cookie-dead .card-expired{display:inline-flex}
 .card.cookie-dead{border-color:rgba(var(--red-rgb),.3)}
+.card.cookie-blocked{border-color:rgba(var(--red-rgb),.3)}
 .card-game{
   font-size:11px;line-height:14px;height:22px;font-weight:500;color:var(--t2);background:var(--s2);
   border:1px solid var(--bd);border-radius:7px;padding:3px 8px;margin-bottom:12px;
@@ -518,9 +522,31 @@ button:focus-visible,.nav-item:focus-visible,.tab-btn:focus-visible,.card-add:fo
 .sr{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;gap:12px;border-bottom:1px solid var(--bd);transition:background var(--dur) var(--smooth)}
 .sr:last-child{border-bottom:none;border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}
 .sr:hover{background:var(--s2)}
+.sr.srow-off{opacity:.45;pointer-events:none}
+.sr.srow-off:hover{background:transparent}
 .sr-left{flex:1;min-width:0}
 .sr-label{font-size:13px;font-weight:600;margin-bottom:2px;color:var(--t1);letter-spacing:-.01em}
 .sr-desc{font-size:12px;color:var(--t2);line-height:1.55;font-weight:400}
+.sr-num{display:inline-flex;align-items:center;gap:10px;flex-shrink:0}
+.sr-num .sr-input{width:96px}
+.sr-num input::-webkit-outer-spin-button,.sr-num input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.sr-unit{min-width:24px;font-size:12px;color:var(--t2)}
+/* Expander sub-card under a toggle (e.g. Adaptive limits' CPU limit panel). */
+.sr-sub{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;pointer-events:none;transition:grid-template-rows 260ms var(--smooth),opacity 200ms var(--smooth),visibility 0s linear 260ms}
+.sr-sub.open{grid-template-rows:1fr;opacity:1;visibility:visible;pointer-events:auto;transition-delay:0s}
+.sr-sub-in{overflow:hidden;min-height:0}
+.sr-sub-card{margin:0 0 16px;padding:16px 18px;background:var(--s2);border:1px solid var(--bd);border-radius:var(--r2)}
+.sr-sub-title{margin-bottom:12px;font-size:12px;font-weight:600;color:var(--t1);letter-spacing:-.01em}
+.sr-sub-grid{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px 30px}
+.sr-sub-field{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.sr-sub-label{font-size:11.5px;font-weight:600;color:var(--t2)}
+.sr-sub-note{margin-top:14px;max-width:640px;font-size:11.5px;line-height:1.55;color:var(--t3)}
+/* Segmented picker (Off/50%/etc, and throttled CPU). */
+.gv-seg{position:relative;display:flex;gap:2px;padding:3px;background:var(--s1);border:1px solid var(--bd);border-radius:9px}
+.gv-seg button{border:none;background:transparent;position:relative;z-index:1;color:var(--t2);font-family:var(--font);font-size:12px;font-weight:600;padding:6px 13px;border-radius:8px;cursor:pointer;transition:background 180ms var(--smooth),color 180ms var(--smooth)}
+.gv-seg button:hover{color:var(--t1)}
+.gv-seg button.active{background:var(--ac);color:#fff;box-shadow:0 2px 8px -2px var(--ac3)}
+.gv-seg.mini button{padding:6px 12px;font-family:var(--mono);font-size:11px}
 .sr-icon{width:32px;height:32px;border-radius:9px;background:var(--s3);display:flex;align-items:center;justify-content:center;color:var(--t2);flex-shrink:0}
 .sr-icon .material-icons-round{font-size:16px}
 .badge{
@@ -1373,6 +1399,32 @@ body.light.high-contrast{--t1:#000000;--t2:#2a2e3c;--t3:#4f5462;--bd:rgba(0,0,0,
 
 /* ── theme import/export row ────────────────────────────────────────── */
 .theme-ie-row{display:flex;gap:8px;margin-bottom:16px}
+
+/* ── add account: method tabs (password / browser / cookie) ── */
+.login-tabs{display:flex;width:100%;margin-bottom:14px}
+.login-tabs .vt{flex:1;height:30px;padding:0 6px;font-size:11.5px}
+/* This dialog's footer button is full width only when it is the cookie
+   "Add account" action; a lone Cancel stays a normal button. */
+#m-login .modal-actions.single .btn{flex:0 0 auto;min-width:120px}
+
+/* ── auto layout ── */
+.lay-field{margin-top:16px}
+.lay-label{font-size:12px;font-weight:600;color:var(--t2);margin-bottom:8px}
+.lay-opts{display:flex;flex-wrap:wrap;gap:6px}
+.lay-opt{height:32px;padding:0 13px;border:none;border-radius:8px;background:var(--s3);color:var(--t1);font-family:var(--font);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;transition:background var(--dur) var(--smooth),color var(--dur) var(--smooth)}
+.lay-opt small{margin-left:6px;font-size:10.5px;font-weight:500;opacity:.65}
+.lay-opt:hover{background:var(--s4)}
+.lay-opt.active,.lay-opt.active:hover{background:var(--ac);color:#fff}
+.lay-custom{display:none;align-items:center;gap:8px;margin-top:8px;color:var(--t2);font-size:12px}
+.lay-custom.show{display:flex}
+.lay-custom input{width:88px;height:34px;padding:0 10px;text-align:center}
+.lay-accts{display:flex;flex-direction:column;gap:2px;max-height:152px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--s4) transparent}
+.lay-acct{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:500}
+.lay-acct:hover{background:var(--s3)}
+.lay-acct span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lay-fit{margin-top:14px;font-size:12px;color:var(--t2);line-height:1.5}
+.lay-empty{padding:10px;font-size:12px;color:var(--t3)}
+#m-layout .modal-actions .btn{white-space:nowrap}
 
 /* ════════════════════════════════════════════════════════════════════════
    Web build overrides — appended on top of the app's own design system.

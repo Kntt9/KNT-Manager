@@ -1,14 +1,17 @@
 mod account_worker;
 mod backup;
+mod bandwidth;
 mod commands;
 mod crypto;
 mod encryption;
+mod governor;
 mod helper;
 mod jsonfile;
 mod file_transaction;
 mod persistence;
 mod record_crypto;
 mod key_change;
+mod layout;
 mod login;
 mod native;
 mod paths;
@@ -19,6 +22,7 @@ mod signup;
 mod state;
 mod storage;
 mod tracking;
+mod tray;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
@@ -48,6 +52,20 @@ pub fn run() {
                 w.on_window_event(move |event| {
                     if let tauri::WindowEvent::Focused(focused) = event {
                         let _ = h.emit("window:visibility", !*focused);
+                    }
+                    // Hide to tray instead of closing, unless the app is really quitting.
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        let state = h.state::<AppState>();
+                        if state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+                            return; // let it close
+                        }
+                        if crate::tray::hide_to_tray_enabled() {
+                            api.prevent_close();
+                            if let Some(win) = h.get_webview_window("main") {
+                                let _ = win.hide();
+                            }
+                            crate::tray::set_low_memory(&h, true);
+                        }
                     }
                 });
             }
@@ -104,6 +122,15 @@ pub fn run() {
                     if auto_afk {
                         native::start_antiafk(&handle2, &state).await;
                     }
+                    if crate::tray::hide_to_tray_enabled() {
+                        if let Err(e) = crate::tray::ensure_tray(&handle2) {
+                            eprintln!("[tray] could not create tray icon: {e}");
+                        }
+                    }
+                    // CPU caps / core spreading / throttling for the running
+                    // clients. Standalone loop (reads settings every 2 s), so
+                    // it can start whenever the rest of the helper is up.
+                    crate::governor::start(&handle2);
                 });
             }
 
@@ -140,6 +167,9 @@ pub fn run() {
             commands::clear_app_data,
             commands::multiinstance_status,
             commands::antiafk_status,
+            commands::bandwidth_status,
+            commands::bandwidth_apply,
+            commands::roblox_hide_all,
             commands::accounts_load,
             commands::accounts_add,
             commands::accounts_remove,
@@ -167,6 +197,7 @@ pub fn run() {
             commands::roblox_home_ids,
             commands::roblox_kill_home,
             commands::roblox_arrange_windows,
+        commands::roblox_layout,
             commands::roblox_sync_instances,
             commands::roblox_trim_memory,
             commands::roblox_trim_account_memory,
@@ -240,6 +271,9 @@ pub fn run() {
                     // there's no runtime left to await on here.
                     let state = app_handle.state::<AppState>();
                     helper::shutdown_blocking(&state);
+                    // Put every capped client back (lift CPU caps, efficiency
+                    // mode and core choices) so the caps don't outlive the app.
+                    crate::governor::release_all();
                 }
                 _ => {}
             }

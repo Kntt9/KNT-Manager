@@ -36,6 +36,9 @@ pub struct UserInfo {
     pub user_id: Option<String>,
     pub reason: Option<String>,
     pub status: u16,
+    // Roblox answers a ban/lock with 403, and also answers a WAF challenge with
+    // 403. The challenge header is the only way to tell them apart.
+    pub challenged: bool,
 }
 
 pub async fn fetch_user_info(state: &AppState, cookie: &str) -> UserInfo {
@@ -50,6 +53,7 @@ pub async fn fetch_user_info(state: &AppState, cookie: &str) -> UserInfo {
     match res {
         Ok(resp) => {
             let status = resp.status().as_u16();
+            let challenged = resp.headers().contains_key("rblx-challenge-id");
             let body = resp.text().await.unwrap_or_default();
             match serde_json::from_str::<Value>(&body) {
                 Ok(d)
@@ -70,6 +74,7 @@ pub async fn fetch_user_info(state: &AppState, cookie: &str) -> UserInfo {
                         }),
                         reason: None,
                         status,
+                        challenged,
                     }
                 }
                 _ => UserInfo {
@@ -82,6 +87,7 @@ pub async fn fetch_user_info(state: &AppState, cookie: &str) -> UserInfo {
                         format!("HTTP {status}: {}", extract_roblox_error(&body))
                     }),
                     status,
+                    challenged,
                 },
             }
         }
@@ -91,6 +97,7 @@ pub async fn fetch_user_info(state: &AppState, cookie: &str) -> UserInfo {
             user_id: None,
             status: e.status,
             reason: Some(e.to_string()),
+            challenged: false,
         },
     }
 }

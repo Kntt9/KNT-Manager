@@ -23,6 +23,7 @@
     autoPw: 'knt.autopassword',
     ff: 'knt.fflags',
     seeded: 'knt.seeded',
+    running: 'knt.running',
   };
 
   function load(key, fb) {
@@ -77,8 +78,11 @@
         { id: 'c-trade', name: 'Trade', color: '#b58cff' },
       ],
       multiInstance: true,
+      protectSignIn: true,
+      hideToTray: false,
       antiAfk: true,
       antiAfkInterval: 19 * 60,
+      antiAfkKey: 0,
       autoRelaunch: false,
       autoTrim: true,
       autoTrimIntervalMin: 5,
@@ -115,9 +119,14 @@
 
     // Two demo instances "running" so the dashboard / mixer feel alive.
     ['a1', 'a2'].forEach(id => runningIds.add(id));
+    save(LS.running, ['a1', 'a2']);
     localStorage.setItem(LS.seeded, '1');
   }
   seedIfNeeded();
+  // Clients keep running when the app restarts, and the real app reattaches to
+  // them; the demo remembers which ones were open so a reload does the same.
+  (load(LS.running, []) || []).forEach(id => runningIds.add(id));
+  function saveRunning() { save(LS.running, Array.from(runningIds)); }
   accounts = accounts || [];
   settings = settings || {};
   packages = packages || [];
@@ -311,9 +320,14 @@
     savePackages: (list) => { packages = clone(list || []); save(LS.packages, packages); return Promise.resolve({ ok: true }); },
 
     // ── auth / login ──────────────────────────────────────────────────────
-    openLogin: () => Promise.resolve({
+    // Prefilling a roblox.com login form is only possible from the desktop
+    // app, which owns its own login window. A page on another origin cannot
+    // touch it, so the demo says so instead of pretending it worked.
+    openLogin: (creds) => Promise.resolve({
       success: false,
-      error: 'The web version cannot watch a login window. Use Paste Cookie instead — it works exactly the same.',
+      error: creds && creds.username
+        ? 'The web demo cannot open a prefilled Roblox login window. Use Paste a cookie instead — it works exactly the same.'
+        : 'The web version cannot watch a login window. Use Paste a cookie instead — it works exactly the same.',
     }),
     openSignup: (username, password) => {
       window.open('https://www.roblox.com/account/signupredir?returnUrl=https%3A%2F%2Fwww.roblox.com%2Fhome', '_blank', 'noopener');
@@ -361,6 +375,7 @@
     killAllRoblox: () => {
       const n = runningIds.size;
       runningIds.clear();
+      saveRunning();
       emit('roblox:allClosed');
       emitCount();
       emitLog('warn', 'close', `Killed all Roblox instances (simulated) — ${n} closed`);
@@ -368,6 +383,7 @@
     },
     killOneRoblox: (id) => {
       runningIds.delete(id);
+      saveRunning();
       emit('roblox:closed', id);
       emitCount();
       emitLog('info', 'close', `Roblox closed for ${id} (simulated)`);
@@ -383,6 +399,18 @@
       return Promise.resolve({ ok: true, killed: 0, cleared: 0 });
     },
     onRobloxHome: (cb) => on('roblox:home', (id) => cb(id)),
+    // Auto layout is real window work on the user's desktop, which a page in a
+    // browser cannot do. The flow is simulated so the dialog can be tried.
+    layoutWindows: (on, options) => {
+      if (!on) return Promise.resolve({ ok: true, count: 0, simulated: true });
+      // A page can't move real windows, so report what would have been moved:
+      // the ticked accounts, or every running one when none are named.
+      const count = options && options.ids && options.ids.length ? options.ids.length : runningIds.size;
+      if (count) {
+        emitLog('info', 'system', `Auto layout: ${count} window${count === 1 ? '' : 's'} lined up at ${options.w} × ${options.h} (simulated)`);
+      }
+      return Promise.resolve({ ok: true, count, simulated: true });
+    },
     trimRobloxMemory: () => {
       emitLog('info', 'mixer', 'Memory trimmed (simulated)');
       return Promise.resolve({ ok: true });
@@ -398,6 +426,7 @@
       // Simulate the spawn: cards flip live shortly after "Start".
       setTimeout(() => {
         runningIds.add(id);
+        saveRunning();
         emit('roblox:started', id);
         emitCount();
         emitLog('info', 'launch', `Roblox (simulated) started as ${a ? a.username : id}${target ? ' → ' + target : ''}`, { accountId: id, username: a ? a.username : null });
@@ -525,7 +554,7 @@
     },
 
     // ── status helpers ────────────────────────────────────────────────────
-    multiInstanceStatus: () => Promise.resolve({ enabled: true }),
+    multiInstanceStatus: () => Promise.resolve({ enabled: settings.multiInstance !== false }),
     antiAfkStatus: () => Promise.resolve({ enabled: !!settings.antiAfk, active: runningIds.size }),
 
     // ── generator history ─────────────────────────────────────────────────

@@ -44,6 +44,10 @@
 .account-option-actions .view-toggle{height:29px;padding:2px;gap:2px}
 .account-option-actions .vt{width:28px}
 .account-option-actions .vt .material-icons-round{font-size:15px}
+/* Auto layout: wider than an icon button because it carries its name. */
+.account-option-actions .layout-vt{width:auto;gap:7px;padding:0 11px;background:var(--s4);color:var(--t1)}
+.account-option-actions .layout-vt span:last-child{font-size:11px;font-weight:600;white-space:nowrap}
+.account-option-actions .layout-vt[aria-pressed="true"]{background:var(--ac);color:#fff}
 .workspace-more{position:relative;font-size:11px}
 .workspace-more>summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;padding:7px 9px;color:var(--t2);border-radius:6px}
 .workspace-more>summary::after{content:'⌄';font-size:13px;color:var(--t3)}

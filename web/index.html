@@ -146,7 +146,7 @@
         <div class="account-workspace">
           <section id="accounts-main" class="accounts-main">
             <div class="account-toolbar"><div class="search"><span class="material-icons-round" aria-hidden="true">search</span><input id="acct-search" data-i18n-ph="accounts.searchPh" data-i18n-aria="accounts.searchPh" oninput="onAcctSearch(this.value)"/></div><div class="account-filters"><button class="account-filter" data-account-filter="all" onclick="setAcctFilter('all')"><span data-i18n="accounts.all"></span><b>0</b></button><button class="account-filter" data-account-filter="running" onclick="setAcctFilter('running')"><span data-i18n="ui.running"></span><b>0</b></button><button class="account-filter" data-account-filter="idle" onclick="setAcctFilter('idle')"><span data-i18n="ui.stopped"></span><b>0</b></button><button class="account-filter" data-account-filter="waiting" onclick="setAcctFilter('waiting')"><span data-i18n="ui.queue"></span><b>0</b></button></div><button class="btn btn-primary" id="acct-add-btn" onclick="openLogin()"><span class="material-icons-round">add</span><span data-i18n="accounts.addAccount">Add account</span></button></div>
-            <div class="account-options"><div class="category-control"><span class="material-icons-round" aria-hidden="true">label</span><select id="account-category-filter" onchange="workspaceCategory(this.value)" data-i18n-aria="accounts.category" aria-label="Category"></select><button class="btn btn-ghost" id="launch-category" onclick="workspaceLaunchCategory()" hidden data-i18n="folders.launch">Launch category</button></div><div class="account-option-actions"><div class="view-toggle">
+            <div class="account-options"><div class="category-control"><span class="material-icons-round" aria-hidden="true">label</span><select id="account-category-filter" onchange="workspaceCategory(this.value)" data-i18n-aria="accounts.category" aria-label="Category"></select><button class="btn btn-ghost" id="launch-category" onclick="workspaceLaunchCategory()" hidden data-i18n="folders.launch">Launch category</button></div><div class="account-option-actions"><button class="vt layout-vt" id="layout-btn" onclick="openAutoLayout()" aria-pressed="false" title="Line up your running windows on this screen"><span class="material-icons-round" id="layout-icon">grid_view</span><span id="layout-label">Auto layout</span></button><div class="view-toggle">
               <button class="vt active" id="vt-grid" onclick="setAcctView('grid')"><span class="material-icons-round">grid_view</span></button>
               <button class="vt" id="vt-list" onclick="setAcctView('list')"><span class="material-icons-round">view_list</span></button>
               <button class="vt" id="vt-compact" onclick="setAcctView('compact')" data-i18n-title="accounts.compactTip" title="Compact cards"><span class="material-icons-round">density_small</span></button>
@@ -619,15 +619,25 @@
               </button>
             </div>
           </div>
+          <!-- Window Behavior -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="settings.windowBehavior">Window Behavior</div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="settings.hideToTrayLabel">Hide to system tray</div><div class="sr-desc" data-i18n="settings.hideToTrayDesc">Closing the window hides the app instead of quitting. The tray icon reopens it; right-click the icon to quit.</div></div><label class="toggle"><input type="checkbox" id="set-hidetotray" onchange="toggleHideToTray()"/><span class="toggle-trk"></span></label></div>
+          </div>
           <!-- Multi-instance -->
           <div class="sc">
             <div class="sc-head" data-i18n="settings.multiInstance">Multi-Instance</div>
             <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="settings.multiInstanceLabel">Multiple Roblox instances</div><div class="sr-desc" data-i18n="settings.multiInstanceDesc">Holds the singleton mutex so multiple clients run at once. Turning this off releases it and lets Roblox go back to allowing only one client.</div></div><label class="toggle"><input type="checkbox" id="set-multiinstance" checked onchange="toggleMultiInstance()"/><span class="toggle-trk"></span></label></div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="settings.protectSignInLabel">Protect each client's sign-in</div><div class="sr-desc" data-i18n="settings.protectSignInDesc">Stops clients swapping sign-ins (error 773).</div></div><label class="toggle"><input type="checkbox" id="set-protectsignin" onchange="toggleProtectSignIn()"/><span class="toggle-trk"></span></label></div>
           </div>
           <!-- Anti-AFK -->
           <div class="sc">
             <div class="sc-head" data-i18n="settings.antiAfk">Anti-AFK</div>
             <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="settings.antiAfkLabel">Keep instances active</div><div class="sr-desc" data-i18n="settings.antiAfkDesc">Taps a benign key into every running instance before Roblox's ~20-minute idle kick.</div></div><label class="toggle"><input type="checkbox" id="set-antiafk" onchange="toggleAntiAfk('set')"/><span class="toggle-trk"></span></label></div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="settings.antiAfkKeyLabel">Key to press</div><div class="sr-desc" data-i18n="settings.antiAfkKeyDesc">Click the button, then press any key. Defaults to Shift.</div></div>
+              <button class="btn btn-ghost" id="set-antiafk-key" onclick="antiAfkPickKey()" style="font-size:12px;height:40px;padding:0 14px;min-width:84px" data-i18n="settings.keyShift">Shift</button>
+            </div>
             <div class="sr" style="flex-direction:column;align-items:stretch;gap:10px">
               <div class="sr-left">
                 <div class="sr-label" data-i18n="settings.tapInterval">Tap interval</div>
@@ -703,6 +713,134 @@
                     <div class="cdd-opt-left"><div class="cdd-opt-name">Vulkan</div><div class="cdd-opt-desc" data-i18n="settings.renderVulkanDesc">Newer GPUs, can improve performance</div></div>
                     <span class="material-icons-round cdd-check">check</span>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <!-- CPU -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="perf.cpu">CPU</div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="perf.adaptive">Adaptive limits</div><div class="sr-desc" data-i18n="perf.adaptiveDesc">Limits clients that aren't in front.</div></div><label class="toggle"><input type="checkbox" id="set-adaptive" onchange="perfToggle('adaptiveLimits','set-adaptive')"/><span class="toggle-trk"></span></label></div>
+            <div class="sr-sub" id="sub-adaptive"><div class="sr-sub-in"><div class="sr-sub-card">
+              <div class="sr-sub-title" data-i18n="perf.background">In the background</div>
+              <div class="sr-sub-grid">
+                <div class="sr-sub-field"><span class="sr-sub-label" data-i18n="perf.cpuLimit">CPU limit</span>
+                  <div class="gv-seg mini" id="seg-bgcpu">
+                    <button type="button" data-v="0" onclick="perfSeg('bgCpuLimit',0)">Off</button>
+                    <button type="button" data-v="50" onclick="perfSeg('bgCpuLimit',50)">50%</button>
+                    <button type="button" data-v="25" onclick="perfSeg('bgCpuLimit',25)">25%</button>
+                    <button type="button" data-v="10" onclick="perfSeg('bgCpuLimit',10)">10%</button>
+                    <button type="button" data-v="5" onclick="perfSeg('bgCpuLimit',5)">5%</button>
+                  </div></div>
+                <div class="sr-sub-field"><span class="sr-sub-label" data-i18n="perf.efficiency">Efficiency mode</span>
+                  <label class="toggle"><input type="checkbox" id="set-bgeco" onchange="perfToggle('bgEfficiency','set-bgeco')"/><span class="toggle-trk"></span></label></div>
+                <div class="sr-sub-field"><span class="sr-sub-label" data-i18n="perf.bgTrim">Trim memory every</span>
+                  <div class="gv-seg mini" id="seg-bgtrim">
+                    <button type="button" data-v="0" onclick="perfSeg('bgTrimMin',0)">Off</button>
+                    <button type="button" data-v="5" onclick="perfSeg('bgTrimMin',5)">5m</button>
+                    <button type="button" data-v="15" onclick="perfSeg('bgTrimMin',15)">15m</button>
+                    <button type="button" data-v="30" onclick="perfSeg('bgTrimMin',30)">30m</button>
+                    <button type="button" data-v="60" onclick="perfSeg('bgTrimMin',60)">60m</button>
+                  </div></div>
+              </div>
+              <div class="sr-sub-note" data-i18n="perf.adaptiveNote">The CPU limit is a share of your whole CPU. Efficiency mode asks Windows to run background clients on the cheapest cores at a lower speed.</div>
+            </div></div></div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="perf.fair">Fair CPU cap</div><div class="sr-desc" data-i18n="perf.fairDesc">Each client's cap shrinks as more run.</div></div><label class="toggle"><input type="checkbox" id="set-fair" onchange="perfToggle('fairCpuCap','set-fair')"/><span class="toggle-trk"></span></label></div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="perf.spread">Spread clients over CPU cores</div><div class="sr-desc" data-i18n="perf.spreadDesc">Stops every client from piling onto the same cores.</div></div><label class="toggle"><input type="checkbox" id="set-spread" onchange="perfToggle('spreadCores','set-spread')"/><span class="toggle-trk"></span></label></div>
+          </div>
+          <!-- Memory: RAM limit / throttle / restart -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="perf.memory">Memory limits</div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.ramLimit">RAM limit per instance</div><div class="sr-desc" data-i18n="perf.ramLimitDesc">Anything above the cap is paged to disk. 512 MB is the lowest cap; leave it empty for no limit.</div></div>
+              <span class="sr-num"><input type="number" class="sr-input" id="set-ramlimit" min="0" max="16384" step="256" placeholder="Off" aria-label="RAM limit per instance in MB" onchange="ramLimitCommit()"/><span class="sr-unit">MB</span></span>
+            </div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.throttle">Throttle on high memory</div><div class="sr-desc" data-i18n="perf.throttleDesc">Holds a client that grew past this size to a low CPU limit until it shrinks again.</div></div>
+              <span class="sr-num">
+                <input type="number" class="sr-input" id="set-throttle-mb" min="512" max="65536" step="256" value="4096" aria-label="Throttle above this memory size in MB" onchange="perfNum('throttleMemMb','set-throttle-mb',4096)"/><span class="sr-unit">MB</span>
+                <label class="toggle"><input type="checkbox" id="set-throttle" onchange="perfToggle('throttleHighMem','set-throttle')"/><span class="toggle-trk"></span></label>
+              </span>
+            </div>
+            <div class="sr-sub" id="sub-throttle"><div class="sr-sub-in"><div class="sr-sub-card sr-sub-line">
+              <div class="sr-sub-title" data-i18n="perf.throttleCpuTitle">Throttle CPU limit</div>
+              <div class="gv-seg mini" id="seg-thrcpu">
+                <button type="button" data-v="25" onclick="perfSeg('throttleCpu',25)">25%</button>
+                <button type="button" data-v="10" onclick="perfSeg('throttleCpu',10)">10%</button>
+                <button type="button" data-v="5" onclick="perfSeg('throttleCpu',5)">5%</button>
+                <button type="button" data-v="2" onclick="perfSeg('throttleCpu',2)">2%</button>
+              </div>
+            </div></div></div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.restart">Restart on high memory</div><div class="sr-desc" data-i18n="perf.restartDesc">Disconnects and relaunches a client past this size. Needs the account's cookie saved.</div></div>
+              <span class="sr-num">
+                <input type="number" class="sr-input" id="set-restart-mb" min="512" max="65536" step="256" value="6144" aria-label="Restart above this memory size in MB" onchange="perfNum('restartMemMb','set-restart-mb',6144)"/><span class="sr-unit">MB</span>
+                <label class="toggle"><input type="checkbox" id="set-restart" onchange="perfToggle('restartHighMem','set-restart')"/><span class="toggle-trk"></span></label>
+              </span>
+            </div>
+          </div>
+          <!-- Network: bandwidth -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="perf.network">Network</div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.bandwidth">Bandwidth limit</div><div class="sr-desc" data-i18n="perf.bandwidthDesc">Caps outbound (upload) traffic for all Roblox clients together, as a Windows QoS policy. Applying needs admin rights and lasts until Windows restarts.</div></div>
+              <span class="sr-num">
+                <button class="btn btn-ghost" id="bw-apply" onclick="bwApply()"><span class="material-icons-round" style="font-size:15px">swap_vert</span><span data-i18n="perf.bwApply">Apply (admin)</span></button>
+                <input type="number" class="sr-input" id="set-bw-kbps" min="64" max="10000000" step="100" value="1000" aria-label="Upload limit in kilobits per second" onchange="bwKbpsCommit()"/><span class="sr-unit">kbit/s</span>
+                <label class="toggle"><input type="checkbox" id="set-bw-on" aria-label="Limit upload"/><span class="toggle-trk"></span></label>
+              </span>
+            </div>
+          </div>
+          <!-- Windows: headless -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="perf.windows">Windows</div>
+            <div class="sr"><div class="sr-left"><div class="sr-label" data-i18n="perf.headless">Headless clients</div><div class="sr-desc" data-i18n="perf.headlessDesc">Runs clients with no window or taskbar button. They draw nothing.</div></div><label class="toggle"><input type="checkbox" id="set-hidewindows" onchange="toggleHideWindows()"/><span class="toggle-trk"></span></label></div>
+          </div>
+          <!-- Advanced graphics -->
+          <div class="sc">
+            <div class="sc-head" data-i18n="perf.advGfx">Advanced graphics</div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.aa">Anti-aliasing</div></div>
+              <div class="cdd" id="cdd-agmsaa" style="width:200px">
+                <div class="cdd-trigger" id="cdd-agmsaa-trigger" onclick="toggleCdd('agmsaa')" role="button" tabindex="0" aria-label="Anti-aliasing">
+                  <span class="cdd-label" id="cdd-agmsaa-label">Default</span>
+                  <span class="material-icons-round cdd-arrow">expand_more</span>
+                </div>
+                <div class="cdd-menu" id="cdd-agmsaa-menu">
+                  <div class="cdd-option" data-value="default" onclick="agSet({ msaa: 'default' })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.default">Default</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="1" onclick="agSet({ msaa: 1 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name">x1</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="2" onclick="agSet({ msaa: 2 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name">x2</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="4" onclick="agSet({ msaa: 4 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name">x4</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="8" onclick="agSet({ msaa: 8 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name">x8</div></div><span class="material-icons-round cdd-check">check</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.texture">Texture quality</div></div>
+              <div class="cdd" id="cdd-agtex" style="width:200px">
+                <div class="cdd-trigger" id="cdd-agtex-trigger" onclick="toggleCdd('agtex')" role="button" tabindex="0" aria-label="Texture quality">
+                  <span class="cdd-label" id="cdd-agtex-label">Default</span>
+                  <span class="material-icons-round cdd-arrow">expand_more</span>
+                </div>
+                <div class="cdd-menu" id="cdd-agtex-menu">
+                  <div class="cdd-option" data-value="default" onclick="agSet({ texture: 'default' })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.default">Default</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="0" onclick="agSet({ texture: 0 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.texLowest">Lowest</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="1" onclick="agSet({ texture: 1 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.texLow">Low</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="2" onclick="agSet({ texture: 2 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.texMed">Medium</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="3" onclick="agSet({ texture: 3 })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.texHigh">High</div></div><span class="material-icons-round cdd-check">check</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="sr">
+              <div class="sr-left"><div class="sr-label" data-i18n="perf.grass">Grass</div></div>
+              <div class="cdd" id="cdd-aggrass" style="width:200px">
+                <div class="cdd-trigger" id="cdd-aggrass-trigger" onclick="toggleCdd('aggrass')" role="button" tabindex="0" aria-label="Grass">
+                  <span class="cdd-label" id="cdd-aggrass-label">Default</span>
+                  <span class="material-icons-round cdd-arrow">expand_more</span>
+                </div>
+                <div class="cdd-menu" id="cdd-aggrass-menu">
+                  <div class="cdd-option" data-value="default" onclick="agSet({ grass: 'default' })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.default">Default</div></div><span class="material-icons-round cdd-check">check</span></div>
+                  <div class="cdd-option" data-value="hidden" onclick="agSet({ grass: 'hidden' })" role="button" tabindex="0"><div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="perf.grassHidden">Hidden</div></div><span class="material-icons-round cdd-check">check</span></div>
                 </div>
               </div>
             </div>
@@ -1000,22 +1138,55 @@
 <div class="overlay" id="m-login" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()">
     <div class="modal-title" data-i18n="login.title">Add Account</div>
-    <!-- Step 1: choose method -->
-    <div id="login-panel-choose">
-      <div class="modal-sub" style="margin-bottom:14px" data-i18n="login.chooseSub">How would you like to sign in?</div>
-      <div style="display:flex;flex-direction:column;gap:8px">
-        <button class="btn btn-primary" style="justify-content:flex-start;gap:10px;padding:10px 14px" onclick="startBrowserLogin()">
-          <span class="material-icons-round" style="font-size:16px">language</span>
-          <span><span style="font-weight:600" data-i18n="login.browser">Sign in with Roblox</span><span style="font-weight:400;opacity:.6;margin-left:8px;font-size:11.5px" data-i18n="login.browserHint">Opens the Roblox login page</span></span>
-        </button>
-        <button class="btn btn-ghost" style="justify-content:flex-start;gap:10px;padding:10px 14px;border:1px solid var(--bd)" onclick="showCookiePanel()">
-          <span class="material-icons-round" style="font-size:16px">vpn_key</span>
-          <span><span style="font-weight:600" data-i18n="login.cookie">Paste Cookie</span><span style="font-weight:400;opacity:.6;margin-left:8px;font-size:11.5px" data-i18n="login.cookieHint">Use your .ROBLOSECURITY cookie</span></span>
-        </button>
-      </div>
+    <div class="modal-sub" style="margin-bottom:14px" data-i18n="login.subtitle">Cookies are encrypted and stay on this PC.</div>
+    <!-- method tabs -->
+    <div id="login-tabs" class="tex-seg login-tabs">
+      <button class="vt" data-login-tab="browser" onclick="loginTab('browser')" data-i18n="login.browser">Sign in with Roblox</button>
+      <button class="vt active" data-login-tab="password" onclick="loginTab('password')" data-i18n="login.tabPassword">Password</button>
+      <button class="vt" data-login-tab="cookie" onclick="loginTab('cookie')" data-i18n="login.cookie">Paste a cookie</button>
     </div>
-    <!-- Step 2a: browser login waiting -->
+    <!-- tab: username + password, prefilled into the Roblox window -->
+    <div id="login-panel-password">
+      <div class="modal-sub" style="margin-bottom:12px" data-i18n="login.passwordSub">Signs in on Roblox for you. Your password is only used for this and isn't saved.</div>
+      <div class="field" style="margin-bottom:8px">
+        <input type="text" id="login-user-input" autocomplete="username" spellcheck="false"
+               data-i18n-ph="login.userPh" data-i18n-aria="login.userPh"
+               placeholder="Username" aria-label="Username"
+               onkeydown="if(event.key==='Enter')startBrowserLogin()"/>
+      </div>
+      <div class="field" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;align-items:stretch">
+          <input type="password" id="login-pass-input" autocomplete="current-password" spellcheck="false"
+                 style="flex:1;min-width:0"
+                 data-i18n-ph="login.passPh" data-i18n-aria="login.passPh"
+                 placeholder="Password" aria-label="Password"
+                 onkeydown="if(event.key==='Enter')startBrowserLogin()"/>
+          <button class="btn btn-ghost" style="flex-shrink:0;height:34px;padding:0 8px" title="Show/hide" onclick="togglePassVis('login-pass-input','login-pass-vis')">
+            <span class="material-icons-round" style="font-size:16px" id="login-pass-vis">visibility_off</span>
+          </button>
+        </div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;gap:8px" onclick="startBrowserLogin()">
+        <span class="material-icons-round" style="font-size:16px">login</span><span data-i18n="login.signIn">Sign In</span>
+      </button>
+    </div>
+    <!-- tab: plain Roblox login window -->
     <div id="login-panel-browser" style="display:none">
+      <div class="modal-sub" style="margin-bottom:12px" data-i18n="login.browserSub">Opens the official Roblox login window — type your details there.</div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center;gap:8px" onclick="startBrowserLogin()">
+        <span class="material-icons-round" style="font-size:16px">language</span><span data-i18n="login.browser">Sign in with Roblox</span>
+      </button>
+    </div>
+    <!-- tab: cookie -->
+    <div id="login-panel-cookie" style="display:none">
+      <div class="modal-sub" style="margin-bottom:8px" data-i18n-html="login.pasteSub">Paste your <code style="font-size:11px;background:var(--s3);padding:1px 5px;border-radius:4px">.ROBLOSECURITY</code> cookie below.</div>
+      <div class="field" style="margin-bottom:4px">
+        <input type="password" id="cookie-input" placeholder="_|WARNING:-DO-NOT-SHARE-THIS--Roblox..." aria-label=".ROBLOSECURITY cookie" onkeydown="if(event.key==='Enter')addByCookie()"/>
+      </div>
+      <div style="font-size:11px;color:var(--t3)" data-i18n="login.cookieHintSteps">F12 → Application → Cookies → roblox.com → .ROBLOSECURITY</div>
+    </div>
+    <!-- waiting: the login window is open (and, for the password tab, prefilled) -->
+    <div id="login-panel-waiting" style="display:none">
       <!-- Downloading Chrome -->
       <div id="login-dl" style="display:none">
         <div style="font-size:13px;font-weight:500;color:var(--t1);margin-bottom:10px" data-i18n="login.downloading">Downloading Chrome…</div>
@@ -1025,24 +1196,14 @@
         <div style="font-size:11px;color:var(--t3)"><span data-i18n="login.firstTime">First time only:</span> <span id="dl-pct">0%</span></div>
       </div>
       <!-- Waiting for login -->
-      <div id="login-waiting" class="login-wait" style="display:none">
+      <div id="login-waiting" class="login-wait">
         <div class="spin" style="width:18px;height:18px;border-width:2.5px;color:var(--ac)"></div>
-        <p data-i18n-html="login.waitingHtml">Waiting for login…<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Sign in on the Chrome window that just opened.</span></p>
+        <p id="login-waiting-generic" data-i18n-html="login.waitingHtml">Waiting for login…<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Sign in on the Roblox window that just opened.</span></p>
+        <p id="login-waiting-prefilled" style="display:none" data-i18n-html="login.prefilledWaitingHtml">Username and password filled in.<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Solve the CAPTCHA in the Roblox window, if any, and click Log In.</span></p>
       </div>
-    </div>
-    <!-- Step 2b: cookie input -->
-    <div id="login-panel-cookie" style="display:none">
-      <div class="modal-sub" style="margin-bottom:8px" data-i18n-html="login.pasteSub">Paste your <code style="font-size:11px;background:var(--s3);padding:1px 5px;border-radius:4px">.ROBLOSECURITY</code> cookie below.</div>
-      <div class="field" style="margin-bottom:4px">
-        <input type="password" id="cookie-input" placeholder="_|WARNING:-DO-NOT-SHARE-THIS--Roblox..." aria-label=".ROBLOSECURITY cookie" onkeydown="if(event.key==='Enter')addByCookie()"/>
-      </div>
-      <div style="font-size:11px;color:var(--t3)" data-i18n="login.cookieHintSteps">F12 → Application → Cookies → roblox.com → .ROBLOSECURITY</div>
     </div>
     <div class="mst hidden" id="login-status"></div>
     <div class="modal-actions">
-      <button class="btn btn-ghost" id="btn-login-back" style="display:none;margin-right:auto" onclick="backToChoose()">
-        <span class="material-icons-round" style="font-size:15px">arrow_back</span><span data-i18n="common.back">Back</span>
-      </button>
       <button class="btn btn-ghost" onclick="cancelLogin()" data-i18n="common.cancel">Cancel</button>
       <button class="btn btn-primary" id="btn-cookie-add" style="display:none" onclick="addByCookie()">
         <span class="material-icons-round" style="font-size:15px">check</span><span data-i18n="login.addAccount">Add Account</span>
@@ -1403,6 +1564,63 @@
         <button class="btn btn-ghost" onclick="exploitsDecline()" style="flex:1" data-i18n="exploits.consentNo">Não aceito</button>
         <button class="btn btn-primary" onclick="exploitsAccept()" style="flex:1" data-i18n="exploits.consentYes">Entendi e aceito</button>
       </div>
+    </div>
+  </div>
+</div>
+<!-- auto layout -->
+<div class="overlay" id="m-layout" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-layout')">
+  <div class="modal" onclick="event.stopPropagation()" style="width:480px">
+    <div class="modal-title" data-i18n="layoutModal.title">Auto layout</div>
+    <div class="modal-sub" style="margin-bottom:0" data-i18n="layoutModal.sub">Lines your running Roblox windows up on this screen. Minimized windows are skipped.</div>
+    <div class="lay-field">
+      <div class="lay-label" data-i18n="layoutModal.mode">Layout mode</div>
+      <div class="lay-opts">
+        <button class="lay-opt" data-g="mode" data-v="fit" onclick="layPick('mode','fit')"><span data-i18n="layoutModal.modeFit">Fit to screen</span><small data-i18n="layoutModal.modeFitHint">all visible</small></button>
+        <button class="lay-opt" data-g="mode" data-v="fixed" onclick="layPick('mode','fixed')"><span data-i18n="layoutModal.modeFixed">Fixed size</span><small data-i18n="layoutModal.modeFixedHint">manual</small></button>
+      </div>
+    </div>
+    <div class="lay-field" id="lay-size-field">
+      <div class="lay-label" data-i18n="layoutModal.size">Window size</div>
+      <div class="lay-opts">
+        <button class="lay-opt" data-g="size" data-v="tiny" onclick="layPick('size','tiny')"><span data-i18n="layoutModal.tiny">Tiny</span><small>320 × 180</small></button>
+        <button class="lay-opt" data-g="size" data-v="small" onclick="layPick('size','small')"><span data-i18n="layoutModal.small">Small</span><small>480 × 270</small></button>
+        <button class="lay-opt" data-g="size" data-v="medium" onclick="layPick('size','medium')"><span data-i18n="layoutModal.medium">Medium</span><small>640 × 360</small></button>
+        <button class="lay-opt" data-g="size" data-v="large" onclick="layPick('size','large')"><span data-i18n="layoutModal.large">Large</span><small>960 × 540</small></button>
+        <button class="lay-opt" data-g="size" data-v="custom" onclick="layPick('size','custom')" data-i18n="layoutModal.custom">Custom</button>
+      </div>
+      <div class="lay-custom" id="lay-custom">
+        <input class="sr-input" id="lay-w" type="number" min="160" max="1280" inputmode="numeric" aria-label="Width" oninput="layCustom()"/>
+        <span>×</span>
+        <input class="sr-input" id="lay-h" type="number" min="90" max="720" inputmode="numeric" aria-label="Height" oninput="layCustom()"/>
+        <span data-i18n="layoutModal.customHint">px, 160 × 90 to 1280 × 720</span>
+      </div>
+    </div>
+    <div class="lay-field">
+      <div class="lay-label" data-i18n="layoutModal.startFrom">Start from</div>
+      <div class="lay-opts">
+        <button class="lay-opt" data-g="corner" data-v="0" onclick="layPick('corner',0)" data-i18n="layoutModal.topLeft">Top left</button>
+        <button class="lay-opt" data-g="corner" data-v="1" onclick="layPick('corner',1)" data-i18n="layoutModal.topRight">Top right</button>
+        <button class="lay-opt" data-g="corner" data-v="2" onclick="layPick('corner',2)" data-i18n="layoutModal.bottomLeft">Bottom left</button>
+        <button class="lay-opt" data-g="corner" data-v="3" onclick="layPick('corner',3)" data-i18n="layoutModal.bottomRight">Bottom right</button>
+      </div>
+    </div>
+    <div class="lay-field">
+      <div class="lay-label" data-i18n="layoutModal.gapLabel">Space between windows</div>
+      <div class="lay-opts">
+        <button class="lay-opt" data-g="gap" data-v="0" onclick="layPick('gap',0)" data-i18n="layoutModal.gapNone">None</button>
+        <button class="lay-opt" data-g="gap" data-v="4" onclick="layPick('gap',4)" data-i18n="layoutModal.gapSmall">Small</button>
+        <button class="lay-opt" data-g="gap" data-v="12" onclick="layPick('gap',12)" data-i18n="layoutModal.gapWide">Wide</button>
+      </div>
+    </div>
+    <div class="lay-field">
+      <div class="lay-label" data-i18n="layoutModal.accounts">Accounts</div>
+      <div class="lay-accts" id="lay-accts"></div>
+    </div>
+    <div class="lay-fit" id="lay-fit"></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="lay-undo" onclick="layoutUndo()" style="margin-right:auto;display:none" data-i18n="layoutModal.undo">Put windows back</button>
+      <button class="btn btn-ghost" onclick="closeModal('m-layout')" data-i18n="common.cancel">Cancel</button>
+      <button class="btn btn-primary" id="lay-go" onclick="layoutApply()" data-i18n="layoutModal.apply">Line up</button>
     </div>
   </div>
 </div>

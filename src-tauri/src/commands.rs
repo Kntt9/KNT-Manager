@@ -39,8 +39,10 @@ fn settings_save_inner(state: &AppState, data: Map<String, Value>) -> bool {
     s.remove("webhook");
     s.remove("screenshotsEnabled");
     let multi_instance = data.get("multiInstance").cloned();
+    let protect_sign_in_changed = data.contains_key("protectSignIn") || multi_instance.is_some();
     let antiafk = data.get("antiAfk").cloned();
-    let antiafk_interval_changed = data.contains_key("antiAfkInterval");
+    let antiafk_interval_changed = data.contains_key("antiAfkInterval") || data.contains_key("antiAfkKey");
+    let hide_to_tray = data.get("hideToTray").and_then(|v| v.as_bool());
     for (k, v) in data {
         s.insert(k, v);
     }
@@ -52,6 +54,15 @@ fn settings_save_inner(state: &AppState, data: Map<String, Value>) -> bool {
         tauri::async_runtime::spawn(async move {
             let st = app.state::<AppState>();
             crate::native::set_multi_instance(&app, &st, on).await;
+        });
+    }
+    // The sign-in lock only applies while multi-instance is on and instances
+    // are running. Re-evaluate it when either toggle changes.
+    if protect_sign_in_changed {
+        let app = state.app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let st = app.state::<AppState>();
+            crate::native::sync_sign_in_protection(&app, &st).await;
         });
     }
     if let Some(Value::Bool(on)) = antiafk {
@@ -67,13 +78,17 @@ fn settings_save_inner(state: &AppState, data: Map<String, Value>) -> bool {
     } else if antiafk_interval_changed
         && state.antiafk_on.load(std::sync::atomic::Ordering::SeqCst)
     {
-        // Re-arm at the new interval. start_antiafk replaces the helper's
+        // Re-arm at the new interval/key. start_antiafk replaces the helper's
         // existing anti-AFK thread, so no explicit stop is needed first.
         let app = state.app_handle.clone();
         tauri::async_runtime::spawn(async move {
             let st = app.state::<AppState>();
             crate::native::start_antiafk(&app, &st).await;
         });
+    }
+    if let Some(on) = hide_to_tray {
+        let app = state.app_handle.clone();
+        crate::tray::apply_setting(&app, on);
     }
     true
 }
@@ -128,6 +143,17 @@ pub fn antiafk_status(state: State<AppState>) -> Value {
         .unwrap_or(false);
     let active = state.antiafk_on.load(std::sync::atomic::Ordering::SeqCst);
     serde_json::json!({ "enabled": enabled, "active": active })
+}
+
+// ---- bandwidth (upload limit as a Windows QoS policy) ----
+#[tauri::command]
+pub fn bandwidth_status() -> Value {
+    crate::bandwidth::status()
+}
+
+#[tauri::command]
+pub async fn bandwidth_apply(on: bool, kbps: f64) -> Value {
+    crate::bandwidth::apply(on, kbps).await
 }
 
 // ---- accounts ----
@@ -418,7 +444,7 @@ pub async fn roblox_validate_cookie(
 ) -> Result<Value, ()> {
     let info = crate::roblox_api::fetch_user_info(&state, &cookie).await;
     Ok(
-        serde_json::json!({ "ok": info.ok, "status": info.status, "username": info.username, "userId": info.user_id, "reason": info.reason }),
+        serde_json::json!({ "ok": info.ok, "status": info.status, "username": info.username, "userId": info.user_id, "reason": info.reason, "challenged": info.challenged }),
     )
 }
 
@@ -575,6 +601,18 @@ pub async fn roblox_arrange_windows(app: AppHandle, state: State<'_, AppState>) 
     Ok(serde_json::json!({ "ok": true }))
 }
 
+// Auto layout: line the running clients' windows up small in rows, or put them
+// back where they were. `options` is omitted for the undo call.
+#[tauri::command]
+pub async fn roblox_layout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    on: bool,
+    options: Option<crate::layout::LayoutOptions>,
+) -> Result<Value, ()> {
+    Ok(crate::layout::layout(&app, &state, on, options.unwrap_or_default()).await)
+}
+
 #[tauri::command]
 pub async fn roblox_trim_memory(app: AppHandle, state: State<'_, AppState>) -> Result<Value, ()> {
     Ok(crate::native::trim_roblox_memory(&app, &state).await)
@@ -587,6 +625,37 @@ pub async fn roblox_trim_account_memory(
     id: String,
 ) -> Result<Value, ()> {
     Ok(crate::native::trim_account_memory(&app, &state, &id).await)
+}
+
+// Hides (headless) or unhides every running client whose window isn't
+// pinned. Returns the account ids that changed.
+#[tauri::command]
+pub async fn roblox_hide_all(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    hide: bool,
+) -> Result<Vec<String>, String> {
+    let running: Vec<(String, u32)> = state
+        .account_pids
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(id, pid)| (id.clone(), *pid))
+        .collect();
+    let mut changed = Vec::new();
+    for (id, pid) in running {
+        let cmd = format!("winmode|{pid}|{}", if hide { "hide" } else { "unhide" });
+        let done = crate::helper::call(&app, &state, &cmd, crate::helper::DEFAULT_TIMEOUT)
+            .await
+            .map(|r| r.trim() == "1")
+            .unwrap_or(false);
+        if done {
+            use tauri::Emitter;
+            let _ = app.emit("roblox:hidden", serde_json::json!({ "id": id, "hidden": hide }));
+            changed.push(id);
+        }
+    }
+    Ok(changed)
 }
 
 #[tauri::command]
@@ -670,9 +739,26 @@ pub fn roblox_launch_cancel(state: State<AppState>, id: String) -> Value {
 }
 
 // ---- browser login ----
+// `username` + `password` are optional: when the dialog has both filled, the
+// Roblox login window opens with them already typed in. They stay in memory
+// for this call only -- the account is still created from the cookie.
 #[tauri::command]
-pub async fn roblox_open_login(app: AppHandle, state: State<'_, AppState>) -> Result<Value, ()> {
-    let r = crate::login::open_login(&app, &state).await;
+pub async fn roblox_open_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<Value, ()> {
+    let credentials = match (username, password) {
+        (Some(u), Some(p)) if !u.trim().is_empty() && !p.is_empty() => {
+            Some(crate::login::LoginCredentials {
+                username: u.trim().to_string(),
+                password: p,
+            })
+        }
+        _ => None,
+    };
+    let r = crate::login::open_login(&app, &state, credentials).await;
     Ok(
         serde_json::json!({ "success": r.success, "cookie": r.cookie, "username": r.username, "userId": r.user_id, "error": r.error }),
     )

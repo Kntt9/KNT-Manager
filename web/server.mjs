@@ -91,7 +91,8 @@ async function validateCookie(req, res) {
     }
     let reason = 'HTTP ' + r.status;
     if (r.status === 401 || r.status === 403) reason = 'Cookie is expired or invalid';
-    return ok(res, JSON.stringify({ ok: false, status: r.status, reason }));
+    // A 403 that carries Roblox's WAF challenge header is not proof of a ban.
+    return ok(res, JSON.stringify({ ok: false, status: r.status, challenged: r.headers.has('rblx-challenge-id'), reason }));
   } catch (e) {
     ok(res, JSON.stringify({ ok: false, reason: String(e && e.message || e) }));
   }

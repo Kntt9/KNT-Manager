@@ -97,6 +97,7 @@ button:disabled{cursor:not-allowed;opacity:.45}
 .card-state[data-state=running]{color:var(--green)}
 .card-state[data-state=home],.card-state[data-state=waiting],.card-state[data-state=starting]{color:var(--amber)}
 .card-state[data-state=invalid]{color:var(--red)}
+.card-state[data-state=blocked]{color:var(--red)}
 .card-add{min-height:150px;border-color:var(--bd2);background:transparent}
 .card-row .btn-launch{min-width:48px}
 .folder{background:transparent;border-color:var(--bd);border-radius:var(--r)}

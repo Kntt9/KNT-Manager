@@ -177,13 +177,120 @@ pub struct LoginResult {
     pub error: Option<String>,
 }
 
+// Credentials typed in the Add Account dialog so the official login page can
+// arrive already filled. Memory only: they are never written to disk, never
+// logged, and never stored on the account -- the account itself is still added
+// from the .ROBLOSECURITY cookie Roblox issues after the login completes.
+pub struct LoginCredentials {
+    pub username: String,
+    pub password: String,
+}
+
+// Runs inside the login window. The values are baked in as string literals
+// (built by build_prefill_script, so quoting/backslashes/newlines cannot break
+// out), which makes re-injecting the script for a slow page load harmless: the
+// window flag keeps a single attempt per document.
+//
+// The page is a React app, so a plain `input.value = x` is ignored -- the
+// native property setter plus input/change events is what makes React accept
+// the value, otherwise the fields look empty to the form right after typing.
+const PREFILL_HEAD: &str = r#"(function () {
+  if (window.__mrLoginPrefillInjected) return;
+  window.__mrLoginPrefillInjected = true;
+  if (!/roblox\.com$/i.test(location.hostname)) return;
+
+  var creds = {
+    username: "#;
+const PREFILL_MIDDLE: &str = r#",
+    password: "#;
+const PREFILL_TAIL: &str = r#"
+  };
+
+  function setNativeValue(el, value) {
+    var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, value);
+    else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function pickUsername() {
+    return document.querySelector('#login-username')
+      || document.querySelector('input[name="username"]')
+      || document.querySelector('input[autocomplete*="username"]');
+  }
+
+  function pickPassword() {
+    return document.querySelector('#login-password')
+      || document.querySelector('input[name="password"]')
+      || document.querySelector('input[type="password"]');
+  }
+
+  var userDone = false;
+  var passDone = false;
+
+  function tryFill() {
+    if (!userDone) {
+      var u = pickUsername();
+      if (u) {
+        setNativeValue(u, creds.username);
+        userDone = u.value === creds.username;
+      }
+    }
+    if (!passDone) {
+      var p = pickPassword();
+      if (p) {
+        setNativeValue(p, creds.password);
+        passDone = p.value === creds.password;
+      }
+    }
+    return userDone && passDone;
+  }
+
+  var timer = null;
+  if (tryFill()) {
+    creds.password = '';
+    return;
+  }
+  var attempts = 0;
+  timer = setInterval(function () {
+    attempts += 1;
+    if (tryFill() || attempts >= 60) {
+      clearInterval(timer);
+      creds.password = '';
+    }
+  }, 500);
+})();"#;
+
+// Composed by concatenation, not by placeholder replacement, so a username or
+// password that happens to contain another placeholder cannot corrupt the
+// script (or splice code into it).
+fn build_prefill_script(username: &str, password: &str) -> String {
+    let user_literal = serde_json::to_string(username).unwrap_or_else(|_| "\"\"".into());
+    let pass_literal = serde_json::to_string(password).unwrap_or_else(|_| "\"\"".into());
+    let mut out = String::with_capacity(
+        PREFILL_HEAD.len() + user_literal.len() + PREFILL_MIDDLE.len() + pass_literal.len() + PREFILL_TAIL.len(),
+    );
+    out.push_str(PREFILL_HEAD);
+    out.push_str(&user_literal);
+    out.push_str(PREFILL_MIDDLE);
+    out.push_str(&pass_literal);
+    out.push_str(PREFILL_TAIL);
+    out
+}
+
 // Native Tauri window instead of driving a downloaded Chrome over CDP --
 // Chrome 136+ forces the "controlled by automated test software" banner and
 // full tabbed UI whenever CDP is attached (--app=<url> gets ignored), so a
 // clean chromeless login window isn't possible that way anymore. A
 // WebviewWindow has no tabs/address bar by default and reads cookies via
 // cookies_for_url() with no CDP needed.
-pub async fn open_login(app: &AppHandle, state: &AppState) -> LoginResult {
+pub async fn open_login(
+    app: &AppHandle,
+    state: &AppState,
+    credentials: Option<LoginCredentials>,
+) -> LoginResult {
     let label = format!("login-{}", uuid::Uuid::new_v4().simple());
     let login_url = match Url::parse("https://www.roblox.com/login") {
         Ok(u) => u,
@@ -220,6 +327,39 @@ pub async fn open_login(app: &AppHandle, state: &AppState) -> LoginResult {
             }
         }
     };
+
+    // Fill the login form as soon as the page has one. Retries cover the
+    // page's own redirects/slow first paint; the injected script's flag keeps
+    // exactly one attempt per document, so the fields are never fought over
+    // once they already hold our values (the user can still edit them, and
+    // anything they type before the fill lands wins -- the fill stops on the
+    // first success).
+    if let Some(creds) = credentials {
+        let script = build_prefill_script(&creds.username, &creds.password);
+        let w = window.clone();
+        tauri::async_runtime::spawn(async move {
+            // The first calls can land before the webview has a document, so a
+            // failure here just means "not yet" -- keep retrying. The script
+            // itself is idempotent per document, so once the page is there it
+            // fills once and stops on its own.
+            let mut consecutive_errors = 0;
+            for attempt in 0..40 {
+                match w.eval(script.clone()) {
+                    Ok(()) => consecutive_errors = 0,
+                    Err(_) => {
+                        consecutive_errors += 1;
+                        // Past the window's first few seconds, repeated
+                        // failures mean it was closed: stop instead of holding
+                        // the password for the rest of the retry budget.
+                        if attempt > 10 && consecutive_errors >= 2 {
+                            return;
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+        });
+    }
 
     let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
@@ -356,4 +496,53 @@ pub async fn open_account_in_browser(
 
     std::mem::forget(browser);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The script is a fixed template with two JSON string literals spliced in.
+    // Decoding them back proves a password with quotes, backslashes or a line
+    // break lands in the login form exactly as typed -- and cannot end the
+    // literal early and run as code.
+    fn literal_between(script: &str, from: &str, to: &str) -> String {
+        let start = script.find(from).expect("literal start") + from.len();
+        let end = script[start..].find(to).expect("literal end") + start;
+        script[start..end].to_string()
+    }
+
+    #[test]
+    fn prefill_script_carries_credentials_verbatim() {
+        let username = "My.User+tag \"weird\" \\ name";
+        let password = "p@ss \"quoted\" \\ back\nline2\r\n#<script>";
+        let script = build_prefill_script(username, password);
+
+        let user_literal = literal_between(&script, "    username: ", ",\n    password: ");
+        let pass_literal = literal_between(&script, "    password: ", "\n  };");
+        assert_eq!(serde_json::from_str::<String>(&user_literal).unwrap(), username);
+        assert_eq!(serde_json::from_str::<String>(&pass_literal).unwrap(), password);
+    }
+
+    #[test]
+    fn prefill_script_stays_a_single_valid_string_per_field() {
+        // Every line break must be escaped: the decoded literal above already
+        // proves it, and this pins the line count so a future template edit
+        // that pastes raw user text fails here instead of in the app.
+        let clean = build_prefill_script("user", "pass");
+        let hostile = build_prefill_script("u\nline", "p\nline\r\nline");
+        assert_eq!(clean.lines().count(), hostile.lines().count());
+    }
+
+    #[test]
+    fn prefill_script_targets_the_login_form_and_fills_react_inputs() {
+        let script = build_prefill_script("user", "pass");
+        // Selectors seen on the live login page (roblox.com/login -> /pt/login).
+        assert!(script.contains("#login-username"));
+        assert!(script.contains("#login-password"));
+        // A plain value assignment is ignored by React; the native setter is
+        // what makes the form actually accept the text.
+        assert!(script.contains("getOwnPropertyDescriptor(proto, 'value')"));
+        assert!(script.contains("new Event('input', { bubbles: true })"));
+    }
 }

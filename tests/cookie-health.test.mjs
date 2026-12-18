@@ -18,13 +18,39 @@ function harness(validateCookie, list = [{ id: 'a', cookie: 'session-a' }]) {
   return { health: context.health, list, advance: ms => { now += ms; } };
 }
 
-for (const status of [0, 403, 429, 500, 503]) {
+for (const status of [0, 429, 500, 503]) {
   test(`HTTP ${status} does not label a session expired`, async () => {
     const { health, list } = harness(async () => ({ ok: false, status }));
     await health.checkCookieHealth(list);
     assert.equal(health.status.a, 'unknown');
   });
 }
+
+test('a ban or lock (403 without a Roblox challenge) marks the account blocked', async () => {
+  const { health, list } = harness(async () => ({ ok: false, status: 403, challenged: false }));
+  await health.checkCookieHealth(list);
+  assert.equal(health.status.a, 'blocked');
+});
+
+test('a 403 that carries a Roblox challenge header does not prove a ban', async () => {
+  const { health, list } = harness(async () => ({ ok: false, status: 403, challenged: true }));
+  await health.checkCookieHealth(list);
+  assert.equal(health.status.a, 'unknown');
+});
+
+test('a blocked account is not rechecked every minute until the session is replaced', async () => {
+  let calls = 0;
+  const h = harness(async () => { calls++; return { ok: false, status: 403, challenged: false }; });
+  await h.health.checkCookieHealth(h.list);
+  assert.equal(h.health.status.a, 'blocked');
+  h.advance(600_000);
+  await h.health.recheckAllCookies(false);
+  await h.health.recheckAllCookies(true);
+  assert.equal(calls, 1);
+  h.list[0].cookie = 'replacement';
+  await h.health.recheckAllCookies(false);
+  assert.equal(calls, 2);
+});
 
 test('a confirmed 401 is not retried every minute, including forced refresh', async () => {
   let calls = 0;

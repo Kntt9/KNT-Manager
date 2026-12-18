@@ -52,6 +52,7 @@ function setLanguage(lang, persist) {
   if (!LANG_META[lang]) lang = 'en';
   _lang = lang;
   applyI18n();
+  if (typeof paintLayoutBtn === 'function') paintLayoutBtn();
   const lbl = document.getElementById('lang-label');
   if (lbl) lbl.textContent = LANG_META[_lang].label;
   const ttl = document.querySelector('.tb-name');
@@ -94,6 +95,12 @@ function pickLanguage(lang) {
 const _logs = [];
 const MAX_LOGS = 2000;
 const LOG_CATS = { launch:'launch', crash:'crash', kill:'kill', cookie:'cookie', afk:'afk', enc:'enc', system:'system', close:'close' };
+
+function formatMb(n) {
+  const v = Number(n) || 0;
+  if (v >= 1024) return (v / 1024).toFixed(1).replace(/\.0$/, '') + ' GB';
+  return v + ' MB';
+}
 
 function logEntry(level, category, message, meta) {
   const entry = { ts: Date.now(), level, category, message, meta: meta || {} };
@@ -180,6 +187,7 @@ const _HIST_META = {
   idle: ['stop_circle', 'muted'],
   home: ['home', 'amber'],
   'cookie-dead': ['error_outline', 'red'],
+  'cookie-blocked': ['block', 'red'],
   'cookie-ok': ['check_circle', 'green'],
 };
 function renderHistory() {
@@ -191,7 +199,7 @@ function renderHistory() {
   }
   el.innerHTML = '<div class="dash-feed">' + [..._statusHistory].reverse().map(e => {
     const meta = _HIST_META[e.to] || ['info', 'muted'];
-    const label = t('hist.' + (e.to === 'cookie-dead' ? 'cookieDead' : e.to === 'cookie-ok' ? 'cookieOk' : e.to));
+    const label = t('hist.' + (e.to === 'cookie-dead' ? 'cookieDead' : e.to === 'cookie-blocked' ? 'cookieBlocked' : e.to === 'cookie-ok' ? 'cookieOk' : e.to));
     const when = esc(_actTime(e.ts));
     return '<div class="dash-feed-row"><span class="dash-ic ' + meta[1] + '" style="width:22px;height:22px;font-size:12px"><span class="material-icons-round" style="font-size:13px">' + meta[0] + '</span></span>' +
       '<span class="dash-feed-text"><b>' + esc(e.name || e.id) + '</b> · ' + esc(label) + '</span><span class="dash-feed-time">' + when + '</span></div>';
@@ -1481,6 +1489,7 @@ function applySettings() {
   if (afk) afk.checked = !!settings.antiAfk;
   const afkSb = document.getElementById('sb-antiafk');
   if (afkSb) afkSb.checked = !!settings.antiAfk;
+  paintAntiAfkKey();
   const afkIv = document.getElementById('set-antiafk-interval');
   if (afkIv) {
     const mins = Math.round((settings.antiAfkInterval || 19 * 60) / 60);
@@ -1489,6 +1498,11 @@ function applySettings() {
     const afkIvVal = document.getElementById('set-antiafk-interval-val');
     if (afkIvVal) afkIvVal.textContent = mins + ' min';
   }
+  const ps = document.getElementById('set-protectsignin');
+  if (ps) ps.checked = settings.protectSignIn !== false;
+  paintProtectSignIn();
+  const htt = document.getElementById('set-hidetotray');
+  if (htt) htt.checked = !!settings.hideToTray;
   const trim = document.getElementById('set-autotrim');
   if (trim) trim.checked = !!settings.autoTrim;
   const trimIv = document.getElementById('set-autotrim-interval');
@@ -1507,6 +1521,12 @@ function applySettings() {
   if (arr) arr.checked = !!settings.autoArrangeWindows;
   const lowPriority = document.getElementById('set-lowpriority');
   if (lowPriority) lowPriority.checked = settings.lowPriorityMultiInstance !== false;
+  perfPaint();
+  perfPaintRamLimit();
+  agPaint();
+  bwPaint();
+  const hw = document.getElementById('set-hidewindows');
+  if (hw) hw.checked = !!settings.hideWindows;
   const lockChannel = document.getElementById('set-lockchannel');
   if (lockChannel) lockChannel.checked = !!settings.lockChannel;
   robloxChannelUpdateUI(settings.robloxChannel || '');
@@ -1524,6 +1544,8 @@ function applySettings() {
   document.querySelectorAll('#cdd-autokeep-menu .cdd-option').forEach(o => o.classList.toggle('selected', Number(o.dataset.value) === (ab.keep || 5)));
   const pwEl = document.getElementById('auto-backup-pw');
   if (pwEl) pwEl.textContent = ab.password || '—';
+  layoutCfgLoad();
+  paintLayoutBtn();
 }
 
 let _acctQuery = '', _acctFilter = (() => { try { const f = localStorage.getItem('mr-acct-filter'); return (f && f !== 'running' && f !== 'idle') ? f : 'all'; } catch { return 'all'; } })(), _acctView = (() => { try { const v = localStorage.getItem('mr-workspace-view'); return ['grid','list','compact'].includes(v) ? v : 'list'; } catch { return 'list'; } })();
@@ -1553,11 +1575,11 @@ function visibleAccounts() {
   else if (_acctCategory) list = list.filter(a => a.categoryId === _acctCategory);
   if (['running','idle','waiting'].includes(_acctFilter)) list = workspaceFilterState(list,_acctFilter,accountUiState);
   else if (_acctFilter === 'valid-first') list.sort((a, b) => {
-    const s = id => _cookieStatus[id] === 'dead' ? 1 : 0;
+    const s = id => (_cookieStatus[id] === 'dead' || _cookieStatus[id] === 'blocked') ? 1 : 0;
     return s(a.id) - s(b.id);
   });
   else if (_acctFilter === 'invalid-first') list.sort((a, b) => {
-    const s = id => _cookieStatus[id] === 'dead' ? 0 : 1;
+    const s = id => (_cookieStatus[id] === 'dead' || _cookieStatus[id] === 'blocked') ? 0 : 1;
     return s(a.id) - s(b.id);
   });
   // Default order: running instances first (stable sort keeps the rest in
@@ -1629,7 +1651,289 @@ function toggleAntiAfk(src) {
   api.saveSettings({ antiAfk: on });
   const a = document.getElementById('set-antiafk'); if (a) a.checked = on;
   const b = document.getElementById('sb-antiafk'); if (b) b.checked = on;
-  toast(on ? 'Anti-AFK on, accounts stay connected' : 'Anti-AFK off', on ? 'ok' : 'err');
+  toast(on ? t('afk.turnedOn') : t('afk.turnedOff'), on ? 'ok' : 'err');
+}
+
+// ── Anti-AFK key ───────────────────────────────────────────────────────────
+// 0 means the helper's default (Shift). Anything else is the Windows virtual
+// key code for the key the user pressed.
+const VK_NAMES = {
+  9: 'Tab', 13: 'Enter', 16: 'Shift', 17: 'Ctrl', 18: 'Alt', 20: 'Caps Lock',
+  32: 'Space', 33: 'Page Up', 34: 'Page Down', 35: 'End', 36: 'Home',
+  37: 'Left', 38: 'Up', 39: 'Right', 40: 'Down', 45: 'Insert', 46: 'Delete',
+  // Numpad, the one cluster that does nothing in Roblox's chat.
+  96: 'Numpad 0', 97: 'Numpad 1', 98: 'Numpad 2', 99: 'Numpad 3', 100: 'Numpad 4',
+  101: 'Numpad 5', 102: 'Numpad 6', 103: 'Numpad 7', 104: 'Numpad 8', 105: 'Numpad 9',
+  106: 'Numpad *', 107: 'Numpad +', 109: 'Numpad -', 110: 'Numpad .', 111: 'Numpad /',
+};
+function vkName(vk) {
+  if (!vk || vk === 16) return t('settings.keyShift');
+  if (VK_NAMES[vk]) return VK_NAMES[vk];
+  // Function keys and plain letters/digits read fine from their own code.
+  if (vk >= 112 && vk <= 123) return 'F' + (vk - 111);
+  if (vk >= 48 && vk <= 57) return String.fromCharCode(vk);
+  if (vk >= 65 && vk <= 90) return String.fromCharCode(vk);
+  return 'Key ' + vk;
+}
+function paintAntiAfkKey() {
+  const btn = document.getElementById('set-antiafk-key');
+  if (!btn) return;
+  btn.textContent = vkName(settings.antiAfkKey || 0);
+  btn.classList.remove('listening');
+}
+function setAntiAfkKey(vk) {
+  settings.antiAfkKey = vk;
+  api.saveSettings({ antiAfkKey: vk });
+  paintAntiAfkKey();
+  toast(t('afk.keySet', { key: vkName(vk) }), 'ok');
+}
+let _keyPicking = false;
+function antiAfkPickKey() {
+  const btn = document.getElementById('set-antiafk-key');
+  if (!btn || _keyPicking) return;
+  _keyPicking = true;
+  btn.textContent = t('settings.keyListening');
+  btn.classList.add('listening');
+  const done = vk => {
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('mousedown', onAway, true);
+    _keyPicking = false;
+    if (vk) setAntiAfkKey(vk); else paintAntiAfkKey();
+  };
+  const onKey = e => {
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { done(0); return; }
+    const vk = e.keyCode;
+    // The Windows and menu keys open things outside the game; 229 is an input method's.
+    if (!vk || vk === 229 || vk === 91 || vk === 92 || vk === 93) { toast(t('afk.keyUnusable'), 'err'); return; }
+    done(vk);
+  };
+  const onAway = e => { if (!e.target.closest('#set-antiafk-key')) done(0); };
+  document.addEventListener('keydown', onKey, true);
+  setTimeout(() => document.addEventListener('mousedown', onAway, true), 0);
+}
+
+// ── Protect each client's sign-in ──────────────────────────────────────────
+// The helper holds Roblox's shared sign-in file open while clients run, so a
+// reconnecting client can't swap accounts (error 773). The backend only holds
+// it when this is on AND multi-instance is on.
+function toggleProtectSignIn() {
+  const el = document.getElementById('set-protectsignin');
+  const on = el.checked;
+  settings.protectSignIn = on;
+  api.saveSettings({ protectSignIn: on });
+  toast(t(on ? 'settings.protectSignInOn' : 'settings.protectSignInOff'), on ? 'ok' : 'err');
+  paintProtectSignIn();
+}
+function paintProtectSignIn() {
+  const el = document.getElementById('set-protectsignin');
+  if (el) el.checked = settings.protectSignIn !== false;
+  // Depends on multi-instance: without it the protection is never applied.
+  const row = el && el.closest('.sr');
+  if (row) row.classList.toggle('srow-off', !settings.multiInstance);
+}
+
+// ── Hide to tray ───────────────────────────────────────────────────────────
+// The backend keeps the tray icon and intercepts the window's close, so this
+// only stores the preference; the icon appears (or goes away) immediately.
+function toggleHideToTray() {
+  const el = document.getElementById('set-hidetotray');
+  if (!el) return;
+  const on = el.checked;
+  settings.hideToTray = on;
+  api.saveSettings({ hideToTray: on });
+  toast(t(on ? 'settings.hideToTrayOn' : 'settings.hideToTrayOff'), on ? 'ok' : 'err');
+}
+
+// ── Performance: CPU / memory governor (Settings > Performance) ────────────
+// The backend reads these every couple of seconds, so a change takes effect on
+// running clients by itself; the page only saves the values.
+const PERF_DEFAULTS = { adaptiveLimits: false, bgCpuLimit: 25, bgEfficiency: true, bgTrimMin: 0, fairCpuCap: false, spreadCores: false, throttleHighMem: false, throttleMemMb: 4096, throttleCpu: 5, restartHighMem: false, restartMemMb: 6144 };
+const PERF_SEGS = { bgCpuLimit: 'seg-bgcpu', bgTrimMin: 'seg-bgtrim', throttleCpu: 'seg-thrcpu' };
+const PERF_SEG_CHOICES = { bgCpuLimit: [0, 50, 25, 10, 5], bgTrimMin: [0, 5, 15, 30, 60], throttleCpu: [25, 10, 5, 2] };
+const PERF_NAMES = { adaptiveLimits: 'Adaptive limits', fairCpuCap: 'Fair CPU cap', spreadCores: 'Spread clients', throttleHighMem: 'Throttle on high memory', restartHighMem: 'Restart on high memory', bgEfficiency: 'Efficiency mode' };
+function perfVal(k) { return settings[k] === undefined ? PERF_DEFAULTS[k] : settings[k]; }
+function perfSubs() {
+  document.getElementById('sub-adaptive')?.classList.toggle('open', !!perfVal('adaptiveLimits'));
+  document.getElementById('sub-throttle')?.classList.toggle('open', !!perfVal('throttleHighMem'));
+}
+function perfPaint() {
+  const check = (id, key) => { const el = document.getElementById(id); if (el) el.checked = !!perfVal(key); };
+  check('set-adaptive', 'adaptiveLimits'); check('set-bgeco', 'bgEfficiency'); check('set-fair', 'fairCpuCap');
+  check('set-spread', 'spreadCores'); check('set-throttle', 'throttleHighMem'); check('set-restart', 'restartHighMem');
+  const num = (id, key) => { const el = document.getElementById(id); if (el) el.value = perfVal(key); };
+  num('set-throttle-mb', 'throttleMemMb'); num('set-restart-mb', 'restartMemMb');
+  for (const [key, id] of Object.entries(PERF_SEGS)) {
+    const seg = document.getElementById(id);
+    if (!seg) continue;
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.v) === Number(perfVal(key))));
+  }
+  perfSubs();
+}
+function perfToggle(key, id) {
+  const el = document.getElementById(id);
+  const on = !!el?.checked;
+  settings[key] = on;
+  api.saveSettings({ [key]: on });
+  perfSubs();
+  toast(`${PERF_NAMES[key] || key} ${on ? 'on' : 'off'}`, on ? 'ok' : 'err');
+}
+function perfSeg(key, v) {
+  settings[key] = v;
+  api.saveSettings({ [key]: v });
+  const seg = document.getElementById(PERF_SEGS[key]);
+  seg?.querySelectorAll('button').forEach(b => b.classList.toggle('active', Number(b.dataset.v) === v));
+}
+function perfNum(key, id, fallback) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  let v = parseInt(el.value, 10) || fallback;
+  v = Math.max(Number(el.min) || 0, Math.min(Number(el.max) || 65536, v));
+  el.value = v;
+  settings[key] = v;
+  api.saveSettings({ [key]: v });
+  toast((key === 'restartMemMb' ? 'Restart above ' : 'Throttle above ') + formatMb(v), 'ok');
+}
+
+// ── RAM limit per instance ─────────────────────────────────────────────────
+// Empty or 0 = off. The backend floors any real cap at 512 MB, so smaller
+// values are raised to that and the field shows what was actually saved.
+function perfPaintRamLimit() {
+  const ramIn = document.getElementById('set-ramlimit');
+  if (ramIn) ramIn.value = settings.ramLimitMb ? settings.ramLimitMb : '';
+}
+async function ramLimitCommit() {
+  const ramIn = document.getElementById('set-ramlimit');
+  if (!ramIn) return;
+  let mb = Math.max(0, parseInt(ramIn.value, 10) || 0);
+  if (mb > 0) mb = Math.min(Number(ramIn.max) || 16384, Math.max(512, mb));
+  ramIn.value = mb > 0 ? mb : '';
+  settings.ramLimitMb = mb;
+  let saved = false;
+  try { saved = await api.saveSettings({ ramLimitMb: mb }); } catch {}
+  if (!saved) { toast(t('perf.ramSaveErr'), 'err'); return; }
+  logEntry('info', 'system', mb ? `RAM limit per instance set to ${mb} MB` : 'RAM limit per instance turned off', { limitMb: mb });
+  toast(mb ? t('perf.ramSet', { mb }) : t('perf.ramOff'), 'ok');
+}
+
+// ── Bandwidth (upload limit as a Windows QoS policy) ───────────────────────
+let _bw = { active: false };
+let _bwToldLost = false;
+function bwPaint() {
+  if (_bw.lostOnRestart && !_bwToldLost) { _bwToldLost = true; toast(t('perf.bwLostOnRestart'), 'err'); }
+}
+async function bwInit() {
+  try { _bw = (await api.getBandwidth()) || { active: false }; } catch { _bw = { active: false }; }
+  const kb = document.getElementById('set-bw-kbps'), on = document.getElementById('set-bw-on');
+  if (kb) kb.value = Number(settings.bandwidthKbps) || _bw.kbps || 1000;
+  if (on) on.checked = !!_bw.active;
+  bwPaint();
+}
+function bwKbpsCommit() {
+  const el = document.getElementById('set-bw-kbps');
+  if (!el) return;
+  const v = Math.max(64, Math.min(10000000, parseInt(el.value, 10) || 1000));
+  el.value = v;
+  settings.bandwidthKbps = v;
+  api.saveSettings({ bandwidthKbps: v });
+}
+async function bwApply() {
+  const btn = document.getElementById('bw-apply');
+  if (!btn || btn.disabled) return;
+  const on = document.getElementById('set-bw-on').checked;
+  const kbps = Math.max(64, Math.min(10000000, parseInt(document.getElementById('set-bw-kbps').value, 10) || 1000));
+  if (on === !!_bw.active && (!on || kbps === _bw.kbps)) { toast(on ? t('perf.bwAlreadyOn') : t('perf.bwNone'), 'ok'); return; }
+  const label = btn.textContent;
+  btn.disabled = true;
+  const waiter = document.createElement('span'); waiter.textContent = t('perf.bwWaiting'); btn.textContent = '';
+  btn.appendChild(waiter);
+  let r;
+  try { r = await api.applyBandwidth(on, kbps); } catch (e) { r = { ok: false, error: e?.message || String(e) }; }
+  btn.disabled = false;
+  btn.textContent = label;
+  if (r && r.ok) {
+    _bw = r;
+    settings.bandwidthKbps = kbps;
+    api.saveSettings({ bandwidthKbps: kbps });
+    bwPaint();
+    toast(on ? t('perf.bwSet', { kbps }) : t('perf.bwRemoved'), on ? 'ok' : 'err');
+    logEntry('info', 'system', on ? `Upload limited to ${kbps} kbit/s` : 'Upload limit removed', { kbps });
+  } else {
+    toast((r && r.error) || t('perf.bwFail'), 'err');
+  }
+}
+
+// ── Headless clients ───────────────────────────────────────────────────────
+async function toggleHideWindows() {
+  const el = document.getElementById('set-hidewindows');
+  const on = el.checked;
+  settings.hideWindows = on;
+  let saved = false;
+  try { saved = await api.saveSettings({ hideWindows: on }); } catch {}
+  if (!saved) { toast(t('perf.headlessSaveErr'), 'err'); return; }
+  let changed = [];
+  try { changed = (await api.hideAllWindows(on)) || []; } catch {}
+  const n = changed.length;
+  const now = n ? t('perf.headlessNow', { n }) : '';
+  toast((on ? t('perf.headlessOn') : t('perf.headlessOff')) + now, on ? 'ok' : 'err');
+  logEntry('info', 'system', on ? 'Headless clients turned on' : 'Headless clients turned off', { changed: n });
+}
+
+// ── Advanced graphics (Settings > Performance) ─────────────────────────────
+// Anti-aliasing, texture quality and grass, written into Roblox's FFlag file
+// so they apply on next launch.
+const AG_FLAGS = ['FIntDebugForceMSAASamples', 'DFFlagTextureQualityOverrideEnabled', 'DFIntTextureQualityOverride', 'FIntFRMMaxGrassDistance', 'FIntFRMMinGrassDistance'];
+const AG_DEFAULT = { msaa: 'default', texture: 'default', grass: 'default' };
+const AG_MSAA = { default: 'Default', 1: 'x1', 2: 'x2', 4: 'x4', 8: 'x8' };
+const AG_TEXTURE = { default: 'Default', 0: 'Lowest', 1: 'Low', 2: 'Medium', 3: 'High' };
+const AG_GRASS = { default: 'Default', hidden: 'Hidden' };
+function agState() {
+  const raw = settings.advancedGraphics || {};
+  const s = Object.assign({}, AG_DEFAULT, raw);
+  if (!AG_MSAA[s.msaa]) s.msaa = 'default';
+  if (!AG_TEXTURE[s.texture]) s.texture = 'default';
+  if (!AG_GRASS[s.grass]) s.grass = 'default';
+  return s;
+}
+function agPaint() {
+  const s = agState();
+  const pick = (name, value, label) => {
+    const l = document.getElementById('cdd-' + name + '-label');
+    if (l) l.textContent = label;
+    document.querySelectorAll('#cdd-' + name + '-menu .cdd-option').forEach(o =>
+      o.classList.toggle('selected', o.dataset.value === String(value)));
+  };
+  pick('agmsaa', s.msaa, AG_MSAA[s.msaa]);
+  pick('agtex', s.texture, AG_TEXTURE[s.texture]);
+  pick('aggrass', s.grass, AG_GRASS[s.grass]);
+}
+async function agApply() {
+  const s = agState();
+  let flags = {};
+  try { flags = (await api.readFFlags()) || {}; } catch {}
+  const before = JSON.stringify(flags);
+  for (const f of AG_FLAGS) delete flags[f];
+  if (s.msaa !== 'default') flags.FIntDebugForceMSAASamples = String(s.msaa);
+  if (s.texture !== 'default') {
+    flags.DFFlagTextureQualityOverrideEnabled = 'True';
+    flags.DFIntTextureQualityOverride = String(s.texture);
+  }
+  if (s.grass === 'hidden') { flags.FIntFRMMaxGrassDistance = '0'; flags.FIntFRMMinGrassDistance = '0'; }
+  if (JSON.stringify(flags) === before) return true;
+  try { return !!(await api.writeFFlags(flags)); } catch { return false; }
+}
+async function agSet(patch) {
+  closeAllCdd();
+  settings.advancedGraphics = Object.assign(agState(), patch);
+  agPaint();
+  let saved = false;
+  try { saved = await api.saveSettings({ advancedGraphics: settings.advancedGraphics }); } catch {}
+  const written = await agApply();
+  if (!saved || !written) { toast(saved ? t('perf.agWriteErr') : t('perf.agSaveErr'), 'err'); return; }
+  const s = settings.advancedGraphics;
+  if ('msaa' in patch) toast(t('perf.agAA', { v: AG_MSAA[s.msaa] }) + t('perf.nextLaunch'), 'ok');
+  else if ('texture' in patch) toast(t('perf.agTexture', { v: AG_TEXTURE[s.texture] }) + t('perf.nextLaunch'), 'ok');
+  else if ('grass' in patch) toast(t('perf.agGrass', { v: AG_GRASS[s.grass] }) + t('perf.nextLaunch'), 'ok');
 }
 
 function antiAfkIntervalInput(v) {
@@ -1684,6 +1988,281 @@ function toggleAutoArrange() {
   api.saveSettings({ autoArrangeWindows: on });
   toast(on ? t('settings.autoArrangeOn') : t('settings.autoArrangeOff'), 'ok');
   if (on && api.arrangeRobloxWindows) api.arrangeRobloxWindows().catch(() => {});
+}
+
+// ── Auto layout ────────────────────────────────────────────────────────────
+// The toolbar button opens a dialog to choose a size, a corner and a gap for
+// the running clients' windows, then lines them up. It reads "Layout on"
+// while it is in place and the dialog can put the windows back. Windows that
+// open while it is on take the next free cell by themselves.
+const LAYOUT_SIZES = { tiny: [320, 180], small: [480, 270], medium: [640, 360], large: [960, 540] };
+let _layoutCfg = { mode: 'fixed', size: 'tiny', w: 320, h: 180, corner: 0, gap: 0 };
+let _layoutOn = false, _layoutUsed = null, _relayoutTimer = null;
+const _layoutPending = new Set(); // accounts opened since the layout, without a cell yet
+
+function _layoutClamp(n, lo, hi, fallback) {
+  const v = parseInt(n, 10);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.min(hi, Math.max(lo, v));
+}
+
+function layoutCfgLoad() {
+  const c = settings && settings.layoutConfig;
+  if (!c || typeof c !== 'object') return;
+  const size = typeof c.size === 'string' && (LAYOUT_SIZES[c.size] || c.size === 'custom') ? c.size : 'custom';
+  _layoutCfg = {
+    mode: c.mode === 'fit' ? 'fit' : 'fixed',
+    size,
+    w: _layoutClamp(c.w, 160, 1280, 320),
+    h: _layoutClamp(c.h, 90, 720, 180),
+    corner: _layoutClamp(c.corner, 0, 3, 0),
+    gap: _layoutClamp(c.gap, 0, 64, 0),
+  };
+}
+
+function paintLayoutBtn() {
+  const btn = document.getElementById('layout-btn');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', String(_layoutOn));
+  btn.title = t(_layoutOn ? 'layoutModal.buttonTipOn' : 'layoutModal.buttonTip');
+  const icon = document.getElementById('layout-icon');
+  const label = document.getElementById('layout-label');
+  if (icon) icon.textContent = _layoutOn ? 'grid_on' : 'grid_view';
+  if (label) label.textContent = t(_layoutOn ? 'layoutModal.buttonOn' : 'layoutModal.button');
+}
+
+function layPaint() {
+  const c = _layoutCfg;
+  document.querySelectorAll('#m-layout .lay-opt').forEach(b => {
+    b.classList.toggle('active', String(c[b.dataset.g]) === b.dataset.v);
+  });
+  const fit = c.mode === 'fit';
+  const sizeField = document.getElementById('lay-size-field');
+  if (sizeField) sizeField.style.display = fit ? 'none' : '';
+  const custom = document.getElementById('lay-custom');
+  if (custom) custom.classList.toggle('show', !fit && c.size === 'custom');
+  const w = document.getElementById('lay-w'), h = document.getElementById('lay-h');
+  if (w && document.activeElement !== w) w.value = c.w;
+  if (h && document.activeElement !== h) h.value = c.h;
+}
+
+function layPick(group, value) {
+  _layoutCfg[group] = group === 'corner' || group === 'gap' ? Number(value) : value;
+  if (group === 'size' && LAYOUT_SIZES[value]) [_layoutCfg.w, _layoutCfg.h] = LAYOUT_SIZES[value];
+  layPaint();
+  layFit();
+}
+
+function layCustom() {
+  _layoutCfg.w = _layoutClamp(document.getElementById('lay-w').value, 160, 1280, 320);
+  _layoutCfg.h = _layoutClamp(document.getElementById('lay-h').value, 90, 720, 180);
+  layFit();
+}
+
+function _layoutAvailPx() {
+  const k = window.devicePixelRatio || 1;
+  return {
+    w: (window.screen && screen.availWidth ? screen.availWidth : 1280) * k,
+    h: (window.screen && screen.availHeight ? screen.availHeight : 720) * k,
+  };
+}
+
+// Pick a grid and client size so `n` windows fit on the work area (pure-ish math).
+function layoutFitSize(n, availW, availH, gap) {
+  const g = Math.max(0, Math.min(64, Number(gap) || 0));
+  const count = Math.max(1, Number(n) || 1);
+  let best = null;
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const cw = Math.floor((availW + g) / cols - g - 2);
+    const ch = Math.floor((availH + g) / rows - g - 32);
+    if (cw < 160 || ch < 90) continue;
+    const W = Math.min(1280, cw);
+    const H = Math.min(720, ch);
+    const area = W * H;
+    const waste = (cols * rows) - count;
+    if (!best || area > best.area || (area === best.area && waste < best.waste)) {
+      best = { cols, rows, w: W, h: H, area, waste };
+    }
+  }
+  if (!best) {
+    // Too many windows for the min size: use min size grid (they will wrap).
+    const cols = Math.max(1, Math.floor((availW + g) / (160 + 2 + g)));
+    const rows = Math.max(1, Math.ceil(count / cols));
+    best = { cols, rows, w: 160, h: 90, area: 160 * 90, waste: cols * rows - count };
+  }
+  return best;
+}
+
+// A rough count of how many windows fit, with a title bar and thin edges around each.
+function layFit() {
+  const el = document.getElementById('lay-fit');
+  if (!el) return;
+  const c = _layoutCfg;
+  const { w: availW, h: availH } = _layoutAvailPx();
+  const chosen = document.querySelectorAll('#lay-accts input:checked').length || 0;
+  if (c.mode === 'fit') {
+    const fit = layoutFitSize(Math.max(1, chosen), availW, availH, c.gap);
+    el.textContent = t('layoutModal.fitAuto', { n: Math.max(1, chosen), cols: fit.cols, rows: fit.rows, w: fit.w, h: fit.h });
+    return;
+  }
+  const w = Math.min(1280, Math.max(160, c.w || 0)), h = Math.min(720, Math.max(90, c.h || 0));
+  const cols = Math.max(1, Math.floor((availW + c.gap) / (w + 2 + c.gap)));
+  const rows = Math.max(1, Math.floor((availH + c.gap) / (h + 32 + c.gap)));
+  const fits = cols * rows;
+  let text = t('layoutModal.fit', { n: fits });
+  if (chosen > fits) text += ' ' + t('layoutModal.fitOver');
+  el.textContent = text;
+}
+
+function openAutoLayout() {
+  if (_layoutOn) {
+    void layoutUndo();
+    return;
+  }
+  if (!_launchedIds.size) {
+    toast(t('layoutModal.startFirst'), 'err');
+    return;
+  }
+  layoutCfgLoad();
+  const list = document.getElementById('lay-accts');
+  if (list) {
+    const running = accounts.filter(a => _launchedIds.has(a.id));
+    list.innerHTML = running.length
+      ? running.map(a => `
+        <label class="lay-acct"><span>${esc(a.nickname || a.username || 'Unknown')}</span>
+          <span class="toggle"><input type="checkbox" value="${esc(a.id)}" checked onchange="layFit()"/><span class="toggle-trk"></span></span>
+        </label>`).join('')
+      : `<div class="lay-empty">${esc(t('layoutModal.noneRunning'))}</div>`;
+  }
+  const undo = document.getElementById('lay-undo');
+  if (undo) undo.style.display = _layoutOn ? '' : 'none';
+  const go = document.getElementById('lay-go');
+  if (go) go.textContent = t(_layoutOn ? 'layoutModal.applyAgain' : 'layoutModal.apply');
+  layPaint();
+  layFit();
+  openModal('m-layout');
+}
+
+async function layoutApply() {
+  const go = document.getElementById('lay-go');
+  if (!go || go.disabled) return;
+  if (!api.layoutWindows) return;
+  const ids = [...document.querySelectorAll('#lay-accts input:checked')].map(i => i.value);
+  if (!ids.length) { toast(t('layoutModal.pickOne'), 'err'); return; }
+  const c = _layoutCfg;
+  const all = _launchedIds.size > 0 && ids.length === accounts.filter(a => _launchedIds.has(a.id)).length;
+  const mode = c.mode === 'fit' ? 'fit' : 'fixed';
+  let w = c.w, h = c.h;
+  if (mode === 'fit') {
+    const fit = layoutFitSize(Math.max(1, ids.length), _layoutAvailPx().w, _layoutAvailPx().h, Number(c.gap) || 0);
+    w = fit.w; h = fit.h;
+  } else if (!(w >= 160 && w <= 1280 && h >= 90 && h <= 720)) {
+    toast(t('layoutModal.sizeRange'), 'err');
+    return;
+  }
+  // Every running account ticked means "all running", so one that starts later
+  // is lined up too instead of being left out.
+  const opts = { w, h, corner: Number(c.corner) || 0, gap: Number(c.gap) || 0, ids: all ? [] : ids };
+  go.disabled = true;
+  try {
+    const r = await api.layoutWindows(true, opts);
+    if (!r || !r.ok) { toast((r && r.error) || t('layoutModal.failed'), 'err'); return; }
+    if (!r.count) { toast(t('layoutModal.noWindows'), 'err'); return; }
+    _layoutOn = true;
+    // `skip`: the running accounts left out, which stay out when others join.
+    _layoutUsed = { ...opts, mode, skip: accounts.filter(a => _launchedIds.has(a.id) && !ids.includes(a.id)).map(a => a.id) };
+    _layoutPending.clear();
+    settings.layoutConfig = { size: c.size, w: c.w, h: c.h, corner: c.corner, gap: c.gap, mode };
+    try { api.saveSettings({ layoutConfig: settings.layoutConfig }); } catch {}
+    paintLayoutBtn();
+    closeModal('m-layout');
+    toast(t('layoutModal.linedUp', { n: r.count }), 'ok');
+    logEntry('info', 'system', `Auto layout: ${r.count} window${r.count === 1 ? '' : 's'} lined up at ${c.w} × ${c.h}`);
+  } catch (e) {
+    toast(t('layoutModal.failed') + ': ' + (e?.message || e), 'err');
+  } finally {
+    go.disabled = false;
+  }
+}
+
+async function layoutUndo() {
+  if (!api.layoutWindows) return;
+  clearTimeout(_relayoutTimer);
+  _relayoutTimer = null;
+  try {
+    const r = await api.layoutWindows(false);
+    if (!r || !r.ok) { toast((r && r.error) || t('layoutModal.undoFailed'), 'err'); return; }
+    _layoutOn = false;
+    _layoutUsed = null;
+    _layoutPending.clear();
+    paintLayoutBtn();
+    closeModal('m-layout');
+    toast(t('layoutModal.putBack', { n: r.count || 0 }), 'ok');
+    logEntry('info', 'system', `Auto layout undone: ${r.count || 0} window${r.count === 1 ? '' : 's'} put back`);
+  } catch (e) {
+    toast(t('layoutModal.undoFailed') + ': ' + (e?.message || e), 'err');
+  }
+}
+
+// A client that opens while the layout is on takes the next free cell by
+// itself. Its window takes a while to appear, so this looks again every few
+// seconds for about 40 seconds. The helper leaves windows already lined up
+// where they are, even ones you moved.
+function relayoutSoon(id) {
+  if (!_layoutOn || !_layoutUsed || _layoutUsed.skip.includes(id) || _layoutPending.has(id)) return;
+  _layoutPending.add(id);
+  clearTimeout(_relayoutTimer);
+  _relayoutTimer = setTimeout(() => relayoutTick(0), 3000);
+}
+
+async function relayoutTick(tries) {
+  _relayoutTimer = null;
+  for (const id of [..._layoutPending]) if (!_launchedIds.has(id)) _layoutPending.delete(id); // closed meanwhile
+  if (!_layoutOn || !_layoutUsed || !_layoutPending.size || !api.layoutWindows) { _layoutPending.clear(); return; }
+  const u = _layoutUsed;
+  const ids = [..._launchedIds].filter(id => !u.skip.includes(id));
+  let placed = 0;
+  try {
+    let w = u.w, h = u.h, reflow = false, append = true;
+    if (u.mode === 'fit') {
+      const fit = layoutFitSize(Math.max(1, ids.length), _layoutAvailPx().w, _layoutAvailPx().h, Number(u.gap) || 0);
+      w = fit.w; h = fit.h; reflow = true; append = false;
+      _layoutUsed.w = w; _layoutUsed.h = h;
+    }
+    const r = await api.layoutWindows(true, { w, h, corner: u.corner, gap: u.gap, ids, append, reflow });
+    if (r && r.ok) placed = r.count || 0;
+  } catch {}
+  // In fit/reflow mode the whole set was relaid out; clear the whole pending set.
+  if (_layoutUsed && _layoutUsed.mode === 'fit') _layoutPending.clear();
+  else for (const id of [..._layoutPending].slice(0, placed)) _layoutPending.delete(id);
+  if (placed) logEntry('info', 'system', `Auto layout: ${placed} new window${placed === 1 ? '' : 's'} lined up`);
+  if (_layoutPending.size && tries < 10) _relayoutTimer = setTimeout(() => relayoutTick(tries + 1), 4000);
+  else _layoutPending.clear();
+}
+
+// No clients left: there is nothing to keep small, so the layout is off again.
+function layoutCheckEmpty() {
+  if (_layoutOn && !_launchedIds.size) {
+    _layoutOn = false;
+    _layoutUsed = null;
+    _layoutPending.clear();
+    clearTimeout(_relayoutTimer);
+    _relayoutTimer = null;
+    paintLayoutBtn();
+    if (api.layoutWindows) api.layoutWindows(false).catch(() => {});
+    return;
+  }
+  // Fit mode: a window closed, so recalculate the grid so the remaining ones fill the screen.
+  if (_layoutOn && _layoutUsed && _layoutUsed.mode === 'fit' && _launchedIds.size && api.layoutWindows) {
+    const u = _layoutUsed;
+    const ids = [..._launchedIds].filter(id => !u.skip.includes(id));
+    if (!ids.length) return;
+    const fit = layoutFitSize(ids.length, _layoutAvailPx().w, _layoutAvailPx().h, Number(u.gap) || 0);
+    if (fit.w === u.w && fit.h === u.h) return;
+    _layoutUsed.w = fit.w; _layoutUsed.h = fit.h;
+    api.layoutWindows(true, { w: fit.w, h: fit.h, corner: u.corner, gap: u.gap, ids, append: false, reflow: true }).catch(() => {});
+  }
 }
 // Releasing/re-acquiring the mutex happens inside the helper and isn't
 // instant, so re-read the real state afterwards instead of assuming the badge
@@ -1867,7 +2446,7 @@ function settingsTab(tab) {
     if (panel) panel.style.display = t === tab ? '' : 'none';
     if (btn) btn.classList.toggle('active', t === tab);
   });
-  if (tab === 'performance') renderEngineInit();
+  if (tab === 'performance') { renderEngineInit(); perfPaint(); perfPaintRamLimit(); agPaint(); bwInit(); }
   if (tab === 'privacy') renderBackupHistory();
   if (tab === 'themes') {
     renderThemePage();
@@ -1985,6 +2564,7 @@ function markLaunched(id) {
   reorderCardsByStatus();
   refreshPkgAvatarStatus();
   renderDashboard();
+  relayoutSoon(id);
 }
 
 async function killOne(id) {
@@ -2241,9 +2821,9 @@ function refreshPkgAvatarStatus() {
     card.querySelectorAll('.pkg-member').forEach(row => {
       const id = row.dataset.accId;
       if (!id) return;
-      const cls = _homeIds.has(id) ? 'home' : (_launchedIds.has(id) ? 'running' : (_cookieStatus[id] === 'dead' ? 'dead' : 'idle'));
+      const cls = _homeIds.has(id) ? 'home' : (_launchedIds.has(id) ? 'running' : ((_cookieStatus[id] === 'dead' || _cookieStatus[id] === 'blocked') ? 'dead' : 'idle'));
       row.className = 'pkg-member ' + cls;
-      const lbl = _homeIds.has(id) ? t('accounts.home') : (_launchedIds.has(id) ? t('accounts.launched') : (_cookieStatus[id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched')));
+      const lbl = _homeIds.has(id) ? t('accounts.home') : (_launchedIds.has(id) ? t('accounts.launched') : (_cookieStatus[id] === 'blocked' ? t('ui.blocked') : (_cookieStatus[id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched'))));
       const stEl = row.querySelector('.pkg-member-st');
       if (stEl) stEl.textContent = lbl;
     });
@@ -2368,6 +2948,7 @@ async function folderLaunch(key) {
 function accountUiState(account) {
   if (_launchedIds.has(account.id)) return {state:'running',label:t('ui.running')};
   if (_homeIds.has(account.id)) return {state:'home',label:t('accounts.home')};
+  if (_cookieStatus[account.id] === 'blocked') return {state:'blocked',label:t('ui.blocked')};
   if (_cookieStatus[account.id] === 'dead' || account._cookieInvalid) return {state:'invalid',label:t('ui.invalid')};
   if (_launchingId === account.id) return {state:'starting',label:t('ui.starting')};
   for (const job of _pkgLaunchJobs.values()) {
@@ -2420,7 +3001,7 @@ function openKeySettings() {
 
 function cardHtml(a, i) {
   return `
-    <div class="card${_launchedIds.has(a.id) ? ' is-live' : ''}${_homeIds.has(a.id) ? ' is-home' : ''}${_cookieStatus[a.id] === 'dead' ? ' cookie-dead' : ''}${_selectMode && _selectedIds.has(a.id) ? ' is-selected' : ''}${_selectMode ? ' select-mode' : ''}" data-id="${a.id}" style="animation-delay:${Math.min(i, 20) * 18}ms" onclick="${_selectMode ? `if(!event.target.closest('button'))toggleSelectCard('${a.id}')` : ''}">
+    <div class="card${_launchedIds.has(a.id) ? ' is-live' : ''}${_homeIds.has(a.id) ? ' is-home' : ''}${_cookieStatus[a.id] === 'dead' ? ' cookie-dead' : ''}${_cookieStatus[a.id] === 'blocked' ? ' cookie-blocked' : ''}${_selectMode && _selectedIds.has(a.id) ? ' is-selected' : ''}${_selectMode ? ' select-mode' : ''}" data-id="${a.id}" style="animation-delay:${Math.min(i, 20) * 18}ms" onclick="${_selectMode ? `if(!event.target.closest('button'))toggleSelectCard('${a.id}')` : ''}">
       ${_selectMode ? `<div class="card-check${_selectedIds.has(a.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleSelectCard('${a.id}')"><span class="material-icons-round">check</span></div>` : ''}
       <div class="card-dot${_launchedIds.has(a.id) ? ' launched' : ''}${_homeIds.has(a.id) ? ' home' : ''}" title="${_homeIds.has(a.id) ? esc(t('accounts.home')) : (_launchedIds.has(a.id) ? esc(t('accounts.launched')) : esc(t('accounts.notLaunched')))}"></div>
       <span class="material-icons-round drag-handle">drag_indicator</span>
@@ -2739,7 +3320,7 @@ function _acctLabel(id) {
 function _dashRunning() { return _launchedIds.size; }
 function _dashExpired() {
   let n = 0;
-  for (const a of accounts) if (_cookieStatus[a.id] === 'dead' || a._cookieInvalid) n++;
+  for (const a of accounts) if (_cookieStatus[a.id] === 'dead' || _cookieStatus[a.id] === 'blocked' || a._cookieInvalid) n++;
   return n;
 }
 function _dashStat(icon, tone, num, label, nav) {
@@ -2810,7 +3391,10 @@ let _cookieCheckRunning = false;
 
 function applyCookieStatus(id) {
   const card = document.querySelector(`.card[data-id="${id}"]`);
-  if (card) card.classList.toggle('cookie-dead', _cookieStatus[id] === 'dead');
+  if (card) {
+    card.classList.toggle('cookie-dead', _cookieStatus[id] === 'dead');
+    card.classList.toggle('cookie-blocked', _cookieStatus[id] === 'blocked');
+  }
   renderDashboard();
 }
 
@@ -2833,9 +3417,17 @@ async function _runWithConcurrency(items, limit, worker) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
 }
 
+// A ban or a lock answers 403 *without* the Roblox challenge header, so the
+// session is refused rather than expired. A 403 that carries rblx-challenge-id
+// came from a WAF challenge (VPN, rate limit) and proves nothing.
+// Verified against a live moderated account: HTTP 403, no rblx-challenge-id,
+// body {"errors":[{"code":0,"message":"User is moderated"}]}.
 function _cookieValidationStatus(result) {
   if (result && result.ok) return 'ok';
-  return result && result.status === 401 ? 'dead' : 'unknown';
+  if (!result) return 'unknown';
+  if (result.status === 401) return 'dead';
+  if (result.status === 403 && !result.challenged) return 'blocked';
+  return 'unknown';
 }
 
 async function _validateAccountCookie(account) {
@@ -2858,7 +3450,10 @@ async function _validateAccountCookie(account) {
   if (next === 'dead' && previous !== 'dead') {
     pushStatusHistory(account.id, 'cookie-dead', previous || '');
     logEntry('warn', 'cookie', 'Session rejected for ' + (account.username || account.id), { accountId: account.id });
-  } else if (next === 'ok' && previous === 'dead') {
+  } else if (next === 'blocked' && previous !== 'blocked') {
+    pushStatusHistory(account.id, 'cookie-blocked', previous || '');
+    logEntry('warn', 'cookie', 'Session refused (account banned or locked): ' + (account.username || account.id), { accountId: account.id });
+  } else if (next === 'ok' && (previous === 'dead' || previous === 'blocked')) {
     pushStatusHistory(account.id, 'cookie-ok', previous);
   }
   applyCookieStatus(account.id);
@@ -2879,8 +3474,9 @@ async function recheckAllCookies(force) {
   const todo = accounts.filter(a => {
     if (!a.cookie) return false;
     if (_cookieCheckedValue[a.id] !== a.cookie) return true;
-    // A confirmed rejection stays stopped until the session is replaced.
-    if (_cookieStatus[a.id] === 'dead') return false;
+    // A confirmed rejection (expired session or banned/locked account) stays
+    // stopped until the session is replaced.
+    if (_cookieStatus[a.id] === 'dead' || _cookieStatus[a.id] === 'blocked') return false;
     const interval = _cookieStatus[a.id] === 'ok' ? OK_RECHECK_MS : UNKNOWN_RECHECK_MS;
     return force || _cookieCheckedAt[a.id] === undefined || now - _cookieCheckedAt[a.id] >= interval;
   });
@@ -3212,49 +3808,90 @@ document.addEventListener('mouseout', e => {
 });
 window.addEventListener('scroll', hideAvTip, true);
 
-function _showPanel(panel) {
-  ['choose','cookie','browser'].forEach(p => {
-    document.getElementById('login-panel-' + p).style.display = p === panel ? '' : 'none';
+// Which add-account method is showing: 'password' (default), 'browser',
+// 'cookie' or 'waiting' while the login window is open.
+let _loginTab = 'password';
+
+function loginTab(name) {
+  _loginTab = name;
+  ['password', 'browser', 'cookie', 'waiting'].forEach(p => {
+    const el = document.getElementById('login-panel-' + p);
+    if (el) el.style.display = p === name ? '' : 'none';
   });
-  document.getElementById('btn-cookie-add').style.display = panel === 'cookie' ? '' : 'none';
-  document.getElementById('btn-login-back').style.display = panel === 'choose' ? 'none' : '';
+  document.querySelectorAll('#login-tabs .vt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.loginTab === name);
+  });
+  const tabs = document.getElementById('login-tabs');
+  if (tabs) tabs.style.display = name === 'waiting' ? 'none' : '';
+  const addBtn = document.getElementById('btn-cookie-add');
+  if (addBtn) addBtn.style.display = name === 'cookie' ? '' : 'none';
+  const actions = document.querySelector('#m-login .modal-actions');
+  if (actions) actions.classList.toggle('single', name !== 'cookie');
   setStatus('login-status', 'hidden', '');
 }
 
 function openLogin() {
   document.getElementById('cookie-input').value = '';
-  _showPanel('choose');
+  const userEl = document.getElementById('login-user-input');
+  const passEl = document.getElementById('login-pass-input');
+  const vis = document.getElementById('login-pass-vis');
+  if (userEl) userEl.value = '';
+  if (passEl) { passEl.value = ''; passEl.type = 'password'; }
+  if (vis) vis.textContent = 'visibility_off';
+  loginTab('password');
   openModal('m-login');
+  setTimeout(() => { try { userEl && userEl.focus(); } catch {} }, 60);
 }
 
-function showCookiePanel() {
-  _showPanel('cookie');
-  setTimeout(() => document.getElementById('cookie-input').focus(), 50);
-}
-
-function backToChoose() {
-  _showPanel('choose');
+// Username + password typed in the dialog, or null when either is blank.
+// Blank means "just open the login window" (the browser tab behavior), so
+// someone who prefers to type inside Roblox is never forced to hand the
+// password over.
+function normalizeLoginCreds(username, password) {
+  const user = (username || '').trim();
+  const pass = password || '';
+  // Whitespace-only counts as blank on both sides (a password made only of
+  // spaces is a typo, not a secret), but a real password is never trimmed.
+  if (!user || !pass.trim()) return null;
+  if (user.length > 128 || pass.length > 256) return null;
+  return { username: user, password: pass };
 }
 
 async function startBrowserLogin() {
-  _showPanel('browser');
+  const fromTab = _loginTab === 'browser' ? 'browser' : 'password';
+  const userEl = document.getElementById('login-user-input');
+  const passEl = document.getElementById('login-pass-input');
+  const creds = normalizeLoginCreds(userEl && userEl.value, passEl && passEl.value);
+  const genericTip = document.getElementById('login-waiting-generic');
+  const prefillTip = document.getElementById('login-waiting-prefilled');
+  if (genericTip) genericTip.style.display = creds ? 'none' : '';
+  if (prefillTip) prefillTip.style.display = creds ? '' : 'none';
   // Show waiting state by default - only switch to download UI if Chrome needs to be downloaded
   document.getElementById('login-dl').style.display = 'none';
   document.getElementById('login-waiting').style.display = '';
   document.getElementById('dl-bar').style.width = '0%';
   document.getElementById('dl-pct').textContent = '0%';
-  const res = await api.openLogin();
+  loginTab('waiting');
+  // Kick the backend off first, then wipe the password from the dialog: it is
+  // already inside the call, so it never lingers in the DOM (or in the modal)
+  // for the up-to-5-minute wait, and nothing here is logged.
+  const pending = api.openLogin(creds);
+  if (passEl) passEl.value = '';
+  const res = await pending;
   if (!document.getElementById('m-login').classList.contains('open')) return;
   if (!res || !res.success) {
     if (res && res.error && res.error !== 'Login window closed') {
-      _showPanel('choose');
+      loginTab(fromTab);
       setStatus('login-status', 'err', '<span class="material-icons-round">error_outline</span>' + esc(res.error));
     } else {
       closeModal('m-login');
     }
     return;
   }
-  await finishLogin(res, { askPassword: true });
+  // The password tab promises the password is used only for the sign-in, so
+  // that flow doesn't then push the user to store it; the other tabs still
+  // offer it, since there we never saw the password.
+  await finishLogin(res, { askPassword: !creds });
 }
 
 async function addByCookie() {
@@ -3284,6 +3921,8 @@ async function addByCookie() {
 }
 
 function cancelLogin() {
+  const passEl = document.getElementById('login-pass-input');
+  if (passEl) passEl.value = '';
   closeModal('m-login');
   api.cancelLogin && api.cancelLogin();
 }
@@ -3373,9 +4012,9 @@ async function followUserLookup() {
   }
 }
 
-function togglePassVis() {
-  const inp = document.getElementById('in-password');
-  const icon = document.getElementById('pass-vis-icon');
+function togglePassVis(inputId = 'in-password', iconId = 'pass-vis-icon') {
+  const inp = document.getElementById(inputId);
+  const icon = document.getElementById(iconId);
   if (!inp || !icon) return;
   const isPass = inp.type === 'password';
   inp.type = isPass ? 'text' : 'password';
@@ -4927,7 +5566,7 @@ function pkgState(p) {
   for (const m of members) {
     if (_homeIds.has(m.id)) home++;
     else if (_launchedIds.has(m.id)) running++;
-    if (_cookieStatus[m.id] === 'dead') dead++;
+    if (_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked') dead++;
     if (_sessionLaunched.has(m.id) && !_launchedIds.has(m.id) && !_homeIds.has(m.id)) downed++;
   }
   return { total: members.length, running, home, dead, downed };
@@ -5011,7 +5650,7 @@ async function importPackage() {
 async function relaunchDownedPackage(id) {
   const p = packages.find(x => x.id === id); if (!p) return;
   const members = pkgMembers(p);
-  const downed = members.filter(m => (p.link || m.gameTarget) && _sessionLaunched.has(m.id) && !_launchedIds.has(m.id) && !_homeIds.has(m.id) && !(_cookieStatus[m.id] === 'dead' || m._cookieInvalid));
+  const downed = members.filter(m => (p.link || m.gameTarget) && _sessionLaunched.has(m.id) && !_launchedIds.has(m.id) && !_homeIds.has(m.id) && !(_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked' || m._cookieInvalid));
   if (!downed.length) { toast(t('pkg.noDowned'), 'ok'); return; }
   if (settings.multiInstance === false) { toast(t('settings.multiInstanceGroupBlocked'), 'err'); return; }
   const job = _pkgBeginLaunch(p, downed);
@@ -5058,8 +5697,8 @@ function renderPackages() {
     const pct = st.total ? Math.round((st.running + st.home) / st.total * 100) : 0;
     const pkgPlace = _extractPlaceId(p.link);
     const membersHtml = members.map(m => {
-      const cls = _homeIds.has(m.id) ? 'home' : (_launchedIds.has(m.id) ? 'running' : (_cookieStatus[m.id] === 'dead' ? 'dead' : 'idle'));
-      const lbl = _homeIds.has(m.id) ? t('accounts.home') : (_launchedIds.has(m.id) ? t('accounts.launched') : (_cookieStatus[m.id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched')));
+      const cls = _homeIds.has(m.id) ? 'home' : (_launchedIds.has(m.id) ? 'running' : ((_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked') ? 'dead' : 'idle'));
+      const lbl = _homeIds.has(m.id) ? t('accounts.home') : (_launchedIds.has(m.id) ? t('accounts.launched') : (_cookieStatus[m.id] === 'blocked' ? t('ui.blocked') : (_cookieStatus[m.id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched'))));
       return `<div class="pkg-member ${cls}" data-acc-id="${m.id}"><span class="pkg-member-dot"></span><span class="group-member-avatar">${m.userId && _avatarCache[m.userId] ? '<img alt="" src="'+esc(_avatarCache[m.userId])+'"/>' : esc((m.username || '?')[0].toUpperCase())}</span>${esc(m.nickname || m.username || 'Unknown')}<span class="pkg-member-st">${esc(lbl)}</span></div>`;
     }).join('');
     return `
@@ -5573,6 +6212,10 @@ async function refreshMultiStatus() {
   // enabled without needing the setting written out first.
   const cb = document.getElementById('set-multiinstance');
   if (cb) cb.checked = !!s.enabled;
+  // Sign-in protection is only applied while multi-instance is on, so the row
+  // dims as soon as the switch goes off.
+  settings.multiInstance = !!s.enabled;
+  paintProtectSignIn();
 }
 
 document.querySelectorAll('.overlay').forEach(o => {
@@ -6072,9 +6715,39 @@ async function pollRunningCount() {
   setRunningBadges(n);
 }
 
+// A card only stops being "live" after the backend has left it out of the
+// watched list twice in a row. A single poll can race a launch -- the process
+// exists and the UI already shows green before the backend's bookkeeping
+// settles -- and flipping the card back to idle there is the "status shows up
+// then vanishes after ~3s while the account is open" report. Real closes
+// arrive as a push event (roblox:closed), which clears the card immediately;
+// this poll is only the self-heal for a missed push, so it can afford to
+// confirm first.
+const _liveMissPolls = new Map();
+function liveTransition(misses, id, shouldBeLive, isLive, threshold = 2) {
+  if (shouldBeLive) {
+    misses.delete(id);
+    return { goLive: !isLive, goIdle: false };
+  }
+  if (!isLive) {
+    misses.delete(id);
+    return { goLive: false, goIdle: false };
+  }
+  const count = (misses.get(id) || 0) + 1;
+  if (count < threshold) {
+    misses.set(id, count);
+    return { goLive: false, goIdle: false };
+  }
+  misses.delete(id);
+  return { goLive: false, goIdle: true };
+}
+
 // Reconciles card state against the backend's watched/alive list, in case a
-// push event (onRobloxClosed etc) was missed or lagged.
-async function pollWatchedIds() {
+// push event (onRobloxClosed etc) was missed or lagged. `authoritative` skips
+// the two-poll confirmation below: use it after an explicit Sync, where the
+// backend just enumerated the machine and its answer is final.
+async function pollWatchedIds(opts) {
+  const threshold = opts && opts.authoritative ? 1 : 2;
   let ids;
   try { ids = await api.getWatchedIds(); } catch { return; }
   // Backend returns [{ id, startedAt }] (real start time in ms epoch); older
@@ -6091,27 +6764,29 @@ async function pollWatchedIds() {
   let changed = false;
   document.querySelectorAll('.card[data-id]').forEach(card => {
     const id = card.dataset.id;
-    const shouldBeLive = watched.has(id);
-    const isLive = card.classList.contains('is-live');
-    if (shouldBeLive !== isLive) {
+    const move = liveTransition(_liveMissPolls, id, watched.has(id), card.classList.contains('is-live'), threshold);
+    if (move.goLive || move.goIdle) {
       changed = true;
-      card.classList.toggle('is-live', shouldBeLive);
+      card.classList.toggle('is-live', move.goLive);
       const dot = card.querySelector('.card-dot');
       if (dot) {
-        dot.classList.toggle('launched', shouldBeLive);
-        dot.title = shouldBeLive ? 'Launched' : 'Not launched';
+        dot.classList.toggle('launched', move.goLive);
+        dot.title = move.goLive ? 'Launched' : 'Not launched';
       }
-      if (shouldBeLive) {
+      if (move.goLive) {
         _launchedIds.add(id);
         const st = watched.get(id);
         if (st > 0) _launchedAt[id] = st; // real start time from the backend
         else if (!_launchedAt[id]) _launchedAt[id] = Date.now();
         ensureCardUp(card, id);
+        relayoutSoon(id);
       } else {
         _launchedIds.delete(id);
         delete _launchedAt[id];
         const up = card.querySelector('.card-up');
         if (up) up.remove();
+        logEntry('warn', 'system', `Instance tracking lost for ${_acctLabel(id)} — the backend no longer reports it running`, { accountId: id });
+        layoutCheckEmpty();
       }
       if (dropFromFilter && dropFromFilter(id)) card.remove();
     }
@@ -6190,7 +6865,7 @@ async function syncInstances(src) {
   try {
     await api.syncInstances();
     await pollRunningCount();
-    await pollWatchedIds();
+    await pollWatchedIds({ authoritative: true });
     renderDashboard();
     render();
     logEntry('info', 'system', 'Instances synced with reality');
@@ -7663,3 +8338,13 @@ function exploitsDecline() {
   closeModal('m-exploits-consent');
   goTo('dashboard');
 }
+
+// The modals (login, help, auto layout) are declared after this script tag, so
+// the very first translation pass can run before they exist. Translate once
+// more when the document is complete, or their labels would stay in whatever
+// language the markup was written in.
+(function () {
+  const late = () => { try { applyI18n(); if (typeof paintLayoutBtn === 'function') paintLayoutBtn(); } catch {} };
+  if (document.readyState === 'complete' || document.readyState === 'interactive') late();
+  else document.addEventListener('DOMContentLoaded', late);
+})();

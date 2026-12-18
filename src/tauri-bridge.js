@@ -25,7 +25,10 @@
     loadPackages: () => invoke('packages_load'),
     savePackages: (packages) => invoke('packages_save', { packages }),
 
-    openLogin: () => invoke('roblox_open_login'),
+    openLogin: (creds) => invoke('roblox_open_login', {
+      username: creds ? creds.username : null,
+      password: creds ? creds.password : null,
+    }),
     openSignup: (username, password) => invoke('open_signup', { username, password }),
     openAccountInBrowser: (cookie) => invoke('roblox_open_account_browser', { cookie }),
     cancelLogin: () => invoke('login_cancel'),
@@ -39,6 +42,7 @@
     getHomeIds: () => invoke('roblox_home_ids'),
     killHomeRoblox: () => invoke('roblox_kill_home'),
     arrangeRobloxWindows: () => invoke('roblox_arrange_windows'),
+    layoutWindows: (on, options) => invoke('roblox_layout', { on, options: options || null }),
     syncInstances: () => invoke('roblox_sync_instances'),
     trimRobloxMemory: () => invoke('roblox_trim_memory'),
     trimAccountMemory: (id) => invoke('roblox_trim_account_memory', { id }),
@@ -73,6 +77,9 @@
 
     multiInstanceStatus: () => invoke('multiinstance_status'),
     antiAfkStatus: () => invoke('antiafk_status'),
+    hideAllWindows: (hide) => invoke('roblox_hide_all', { hide }),
+    getBandwidth: () => invoke('bandwidth_status'),
+    applyBandwidth: (on, kbps) => invoke('bandwidth_apply', { on, kbps }),
 
     readGenHistory: () => invoke('genhistory_read'),
     writeGenHistory: (list) => invoke('genhistory_write', { list }),

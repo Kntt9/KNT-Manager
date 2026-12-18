@@ -64,6 +64,7 @@
 //   csc /nologo /optimize+ /platform:x64 /target:exe /out:RobloxNative.exe RobloxNative.cs
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -91,7 +92,7 @@ internal static class RobloxNative
                 case "capture":      return RunCapture(args);
                 case "daemon":       return Daemon.Run();
                 default:
-                    Console.Error.WriteLine("Unknown command. Use: daemon | mutex | closehandles | volume <0-100> | antiafk <seconds> | pids | home | tray | arrange <pid1,pid2,...> | watch [ms] | capture <pid> [xFrac yFrac wFrac hFrac]");
+                    Console.Error.WriteLine("Unknown command. Use: daemon | mutex | closehandles | volume <0-100> | antiafk <seconds> [vk] | signin <on|off> | pids | home | tray | arrange <pid1,pid2,...> | tile <pids> <w> <h> <corner> <gap> [append] | untile | winmode <pid> <hide|unhide> | watch [ms] | capture <pid> [xFrac yFrac wFrac hFrac]");
                     return 2;
             }
         }
@@ -888,6 +889,9 @@ internal static class AntiAfk
             if (robloxPids.Contains(pid) && !map.ContainsKey(pid)) map[pid] = hWnd;
             return true;
         }, IntPtr.Zero);
+        // Hidden (headless) clients aren't enumerated above, but anti-AFK must
+        // still tap them -- a hidden client reaches Roblox's kick timer too.
+        HiddenWindows.AddTo(robloxPids, map);
         return map;
     }
 
@@ -909,6 +913,10 @@ internal static class AntiAfk
     static bool TapWindow(IntPtr hWnd, byte bVk, byte bScan)
     {
         bool wasMinimised = IsIconic(hWnd);
+        // A headless (hidden) window is shown off to be tapped, then must go
+        // back to hidden -- Roblox only registers input while focused, and a
+        // hidden window can't have a taskbar button, so it stays out of sight.
+        bool wasHidden = !IsWindowVisible(hWnd);
         try
         {
             if (wasMinimised) ShowWindow(hWnd, SW_RESTORE);
@@ -921,7 +929,17 @@ internal static class AntiAfk
             return true;
         }
         catch { return false; }
-        finally { if (wasMinimised) ShowWindow(hWnd, SW_MINIMIZE); }
+        finally
+        {
+            if (wasHidden)
+            {
+                // Give the key-up a moment to land, then hide again (minimized
+                // first so the client has nothing to draw).
+                ShowWindow(hWnd, SW_MINIMIZE);
+                ShowWindow(hWnd, 0); // SW_HIDE
+            }
+            else if (wasMinimised) ShowWindow(hWnd, SW_MINIMIZE);
+        }
     }
 
     // Per-instance anti-AFK loop. Each Roblox window gets its own countdown from
@@ -1169,6 +1187,61 @@ internal static class MutexHolder
 }
 
 // ── Daemon: the one and only helper process ─────────────────────────────────
+// ── Shared sign-in file lock (protect each client's sign-in) ────────────────
+// Roblox keeps the signed-in account in one per-user file. Two clients
+// teleporting or reconnecting at the same time can swap accounts (error 773),
+// because each rewrites that file when it signs in. Holding it open
+// read-only with no sharing does not change what is in it -- nothing is
+// written -- but makes a client's attempt to rewrite it fail instead of
+// clobbering another client's sign-in. The lock is only taken while clients
+// this app launched are running, and Windows releases it if this process
+// dies, so a crash can't leave the file locked.
+internal static class SignInLock
+{
+    const int Attempts = 6;
+    const int RetryMs = 150;
+
+    static readonly object _gate = new object();
+    static System.IO.FileStream _file;
+
+    public static bool Apply(bool hold)
+    {
+        lock (_gate)
+        {
+            if (!hold)
+            {
+                if (_file != null) { _file.Dispose(); _file = null; }
+                return false;
+            }
+            if (_file != null) return true;
+            string path = FilePath();
+            if (path == null) return false;
+            // A client only has the file open for a moment at a time.
+            for (int attempt = 0; attempt < Attempts; attempt++)
+            {
+                try
+                {
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                    _file = new System.IO.FileStream(path, System.IO.FileMode.OpenOrCreate,
+                        System.IO.FileAccess.Read, System.IO.FileShare.None);
+                    return true;
+                }
+                catch (System.IO.IOException) { }
+                catch (UnauthorizedAccessException) { }
+                Thread.Sleep(RetryMs);
+            }
+            return false;
+        }
+    }
+
+    static string FilePath()
+    {
+        string local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        if (string.IsNullOrEmpty(local)) return null;
+        return System.IO.Path.Combine(local, "Roblox", "LocalStorage", "RobloxCookies.dat");
+    }
+}
+
 internal static class Daemon
 {
     static readonly object _outLock = new object();
@@ -1200,6 +1273,11 @@ internal static class Daemon
             Emit("DUPLICATE", "another helper is already running");
             return 3;
         }
+
+        // Before any window call: on a scaled display an unaware process gets
+        // virtualized coordinates while windows live in physical pixels, which
+        // would put every tiled window in the wrong place.
+        WindowLayout.EnableDpiAwareness();
 
         MutexHolder.Start();
         Emit("READY", MutexHolder.Held ? "1" : "0");
@@ -1297,6 +1375,13 @@ internal static class Daemon
                     break;
                 }
 
+                case "signin":
+                {
+                    bool hold = p.Length > 2 && p[2] != "off";
+                    Reply(id, SignInLock.Apply(hold) ? "1" : "0");
+                    break;
+                }
+
                 case "tray":
                     Reply(id, RobloxNative.TrayList());
                     break;
@@ -1305,6 +1390,41 @@ internal static class Daemon
                 {
                     string pidCsv = p.Length > 2 ? p[2] : "";
                     Reply(id, RobloxNative.ArrangeWindows(pidCsv).ToString());
+                    break;
+                }
+
+                case "tile":
+                {
+                    // tile|<pid,pid,...>|<w>|<h>|<corner>|<gap>|<append>|<reflow>
+                    var pids = new System.Collections.Generic.List<int>();
+                    foreach (string s in (p.Length > 2 ? p[2] : "").Split(','))
+                    {
+                        int pid;
+                        if (int.TryParse(s.Trim(), out pid) && pid > 0 && !pids.Contains(pid)) pids.Add(pid);
+                    }
+                    int w = 320, h = 180, corner = 0, gap = 0;
+                    if (p.Length > 3) int.TryParse(p[3], out w);
+                    if (p.Length > 4) int.TryParse(p[4], out h);
+                    if (p.Length > 5) int.TryParse(p[5], out corner);
+                    if (p.Length > 6) int.TryParse(p[6], out gap);
+                    bool append = p.Length > 7 && p[7] == "1";
+                    bool reflow = p.Length > 8 && p[8] == "1";
+                    Reply(id, WindowLayout.Tile(pids, w, h, corner, gap, append, reflow).ToString());
+                    break;
+                }
+
+                case "untile":
+                    Reply(id, WindowLayout.Untile().ToString());
+                    break;
+
+                case "winmode":
+                {
+                    // winmode|<pid>|<hide|unhide>
+                    int wpid;
+                    if (p.Length < 3 || !int.TryParse(p[2], out wpid) || wpid <= 0) { Fail(id, "Invalid PID"); break; }
+                    string mode = p.Length > 3 ? p[3] : "hide";
+                    bool ok = mode == "hide" ? HiddenWindows.Hide(wpid) : HiddenWindows.Unhide(wpid);
+                    Reply(id, ok ? "1" : "0");
                     break;
                 }
 
@@ -1328,6 +1448,8 @@ internal static class Daemon
                     // the system foreground-lock timeout -- would never run.
                     StopWatch();
                     StopAfk();
+                    // Hidden (headless) windows back on the taskbar, minimized.
+                    HiddenWindows.ShowAll();
                     Environment.Exit(0);
                     break;
 
@@ -1438,3 +1560,532 @@ internal static class Daemon
         }
     }
 }
+
+// ── Auto layout: line the running windows up small in rows ─────────────────
+// Roblox holds its window to a minimum client area (816 x 638, measured) for as
+// long as the window has a sizing frame. A borderless popup isn't held to it, so
+// each resize swaps to that style for the one SetWindowPos and puts the real
+// style straight back. That approach and the measured minimum come from RoALT's
+// window.rs (free_resize), MIT licensed, Copyright (c) 2026 inspectsoftware.
+//
+// A keeper thread snaps each tiled window back to its fixed cell (size and
+// position) if Windows/Roblox moves or resizes it (e.g. after a restore). While a
+// window is maximized/minimized or being dragged by the user it is only skipped
+// (its cell stays reserved). Only ordinary window calls are used (SetWindowPos
+// and friends); nothing is injected into or read from a client.
+internal static class WindowLayout
+{
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct WINDOWPLACEMENT
+    {
+        public int length, flags, showCmd;
+        public POINT ptMinPosition, ptMaxPosition;
+        public RECT rcNormalPosition;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
+
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT r);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr hwnd, int index, IntPtr value);
+    [DllImport("user32.dll")] static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+    [DllImport("user32.dll")] static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO info);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GUITHREADINFO
+    {
+        public int cbSize;
+        public int flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    const int GWL_STYLE = -16;
+    const long WS_POPUP = 0x80000000L, WS_CAPTION = 0xC00000L, WS_THICKFRAME = 0x40000L, WS_SYSMENU = 0x80000L;
+    const long WS_MINIMIZEBOX = 0x20000L, WS_MAXIMIZEBOX = 0x10000L, WS_MAXIMIZE = 0x1000000L;
+    const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
+    const uint MONITOR_DEFAULTTONEAREST = 2;
+    const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    const int SW_SHOWNOACTIVATE = 4, SW_SHOWMAXIMIZED = 3;
+    const int KeepEveryMs = 500;
+    const int GUI_INMOVESIZE = 0x0004;
+    static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
+
+    // One thing at a time: a resize swaps the window's style for a moment, and a
+    // second one starting inside that would save the borderless style as the real one.
+    static readonly object _sync = new object();
+    // Where each window was before it was tiled, and the client size it is kept at.
+    static readonly Dictionary<IntPtr, WINDOWPLACEMENT> _before = new Dictionary<IntPtr, WINDOWPLACEMENT>();
+    static readonly Dictionary<IntPtr, int[]> _kept = new Dictionary<IntPtr, int[]>();
+    // Which cell (counting from the corner) each tiled window has, so a new one can take a free cell.
+    static readonly Dictionary<IntPtr, int> _slot = new Dictionary<IntPtr, int>();
+    static Thread _keeper;
+    static readonly object _keeperLock = new object();
+
+    // Same reason as the capture path: an unaware process would see scaled
+    // coordinates and place every window slightly wrong on a HiDPI display.
+    public static void EnableDpiAwareness()
+    {
+        try
+        {
+            if (SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return;
+        }
+        catch (EntryPointNotFoundException) { } // before Windows 10 1703
+        try { SetProcessDPIAware(); } catch { }
+    }
+
+    static void Warn(string message)
+    {
+        try { Console.Error.WriteLine(message); } catch { }
+    }
+
+    // The client's game window: the largest visible, titled window that process owns.
+    static IntPtr LargestWindowOf(int pid)
+    {
+        IntPtr best = IntPtr.Zero;
+        long bestArea = 0;
+        EnumWindows(delegate(IntPtr h, IntPtr lp)
+        {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner != (uint)pid) return true;
+            if (!IsWindowVisible(h) || GetWindowTextLength(h) == 0) return true;
+            RECT rect2;
+            if (!GetWindowRect(h, out rect2)) return true;
+            long area = (long)(rect2.Right - rect2.Left) * (long)(rect2.Bottom - rect2.Top);
+            if (area > bestArea) { bestArea = area; best = h; }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
+    static long StyleOf(IntPtr hwnd) { return GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64() & 0xFFFFFFFFL; }
+    static void SetStyle(IntPtr hwnd, long style) { SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style)); }
+    static long Borderless(long style)
+    {
+        return (style & ~(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_POPUP;
+    }
+
+    // A maximized or fullscreen window is left alone for that round (it keeps its
+    // cell reserved). Only a manual (non-append) layout may pull it back in.
+    static bool IsFullscreenLike(IntPtr hWnd)
+    {
+        if (IsZoomed(hWnd)) return true;
+        RECT win;
+        if (!GetWindowRect(hWnd, out win)) return false;
+        MONITORINFO mi = new MONITORINFO();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        if (!GetMonitorInfo(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), ref mi)) return false;
+        return win.Left <= mi.rcMonitor.Left && win.Top <= mi.rcMonitor.Top
+            && win.Right >= mi.rcMonitor.Right && win.Bottom >= mi.rcMonitor.Bottom;
+    }
+
+    // True while the window's title bar is being dragged or its edge resized by
+    // the user (the system move/size modal loop). Keep() must not fight it.
+    static bool IsBeingDragged(IntPtr hWnd)
+    {
+        uint owner;
+        uint tid = GetWindowThreadProcessId(hWnd, out owner);
+        if (tid == 0) return false;
+        GUITHREADINFO gi = new GUITHREADINFO();
+        gi.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+        if (!GetGUIThreadInfo(tid, ref gi)) return false;
+        return (gi.flags & GUI_INMOVESIZE) != 0;
+    }
+
+    // Sets the window's outer size (and place, unless keepPlace) with the style
+    // swapped for the one call; the real style, frame and all, goes straight back.
+    static void FreeResize(IntPtr hwnd, int x, int y, int w, int h, bool keepPlace)
+    {
+        long style = StyleOf(hwnd);
+        SetStyle(hwnd, Borderless(style));
+        try
+        {
+            SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | (keepPlace ? SWP_NOMOVE : 0));
+        }
+        finally
+        {
+            SetStyle(hwnd, style);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+    }
+
+    // Lays the windows of these processes out in rows of cw x ch client areas,
+    // `gap` pixels apart (0: touching), starting from a corner of the work area
+    // (0 top left, 1 top right, 2 bottom left, 3 bottom right); more than fit
+    // start over at that corner. Minimized and unresponsive windows are left
+    // alone. With `append`, windows that are already tiled stay where they are
+    // (even if you moved them) and only the others take the free cells.
+    // With `reflow`, every non-fullscreen window is repositioned/resized (used by
+    // Fit-to-screen when the count changes) but the undo baseline is kept and
+    // fullscreen/maximized windows are never pulled back in.
+    // Returns how many were placed.
+    public static int Tile(List<int> pids, int cw, int ch, int corner, int gap, bool append, bool reflow = false)
+    {
+        if (pids.Count == 0) return 0;
+        cw = Math.Max(160, Math.Min(cw <= 0 ? 320 : cw, 1280));
+        ch = Math.Max(90, Math.Min(ch <= 0 ? 180 : ch, 720));
+        corner = Math.Max(0, Math.Min(corner, 3));
+        gap = Math.Max(0, Math.Min(gap, 64));
+
+        lock (_sync)
+        {
+            EnsureKeeper();
+            var wins = new List<IntPtr>();
+            foreach (int pid in pids)
+            {
+                IntPtr h = LargestWindowOf(pid);
+                if (h == IntPtr.Zero || wins.Contains(h) || IsIconic(h) || IsHungAppWindow(h)) continue;
+                if (append && !reflow && _kept.ContainsKey(h)) continue;
+                // A maximized/fullscreen window left the layout on purpose; only a manual
+                // (non-append, non-reflow) layout may pull it back in. Reflow also respects it.
+                if ((append || reflow) && IsFullscreenLike(h)) continue;
+                wins.Add(h);
+            }
+            if (wins.Count == 0) return 0;
+
+            IntPtr first = wins[0];
+            RECT win, client;
+            if (!GetWindowRect(first, out win) || !GetClientRect(first, out client)) return 0;
+            // What the window adds around its client area (title bar and edges): the
+            // same for every Roblox window, since they share a style.
+            int frameW = Math.Max(0, (win.Right - win.Left) - (client.Right - client.Left));
+            int frameH = Math.Max(0, (win.Bottom - win.Top) - (client.Bottom - client.Top));
+            // Windows also draws an invisible resize border outside what you see.
+            // Pulling the cells together by it makes the visible edges touch.
+            int insetL = 0, insetT = 0, insetR = 0, insetB = 0;
+            RECT seen;
+            if (DwmGetWindowAttribute(first, DWMWA_EXTENDED_FRAME_BOUNDS, out seen, Marshal.SizeOf(typeof(RECT))) == 0)
+            {
+                insetL = Math.Max(0, seen.Left - win.Left);
+                insetT = Math.Max(0, seen.Top - win.Top);
+                insetR = Math.Max(0, win.Right - seen.Right);
+                insetB = Math.Max(0, win.Bottom - seen.Bottom);
+            }
+            int outerW = cw + frameW, outerH = ch + frameH;
+            // The size of a cell as you see it, without the invisible border.
+            int visW = Math.Max(1, outerW - insetL - insetR), visH = Math.Max(1, outerH - insetT - insetB);
+
+            MONITORINFO mi = new MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+            if (!GetMonitorInfo(MonitorFromWindow(first, MONITOR_DEFAULTTONEAREST), ref mi)) return 0;
+            int areaW = mi.rcWork.Right - mi.rcWork.Left, areaH = mi.rcWork.Bottom - mi.rcWork.Top;
+            int cols = Math.Max(1, (areaW + gap) / (visW + gap)), rows = Math.Max(1, (areaH + gap) / (visH + gap));
+            int perScreen = cols * rows;
+            bool fromRight = corner == 1 || corner == 3, fromBottom = corner == 2 || corner == 3;
+            // Cells taken by tiled windows that are still there.
+            var taken = new HashSet<int>();
+            if (append && !reflow)
+                foreach (KeyValuePair<IntPtr, int> kv in _slot)
+                    if (IsWindow(kv.Key) && _kept.ContainsKey(kv.Key)) taken.Add(kv.Value);
+            // Reflow: preserve slots of fullscreen/maximized windows so they can snap back.
+            if (reflow)
+                foreach (KeyValuePair<IntPtr, int> kv in _slot)
+                    if (IsWindow(kv.Key) && _kept.ContainsKey(kv.Key) && IsFullscreenLike(kv.Key)) taken.Add(kv.Value);
+
+            int placed = 0;
+            for (int i = 0; i < wins.Count; i++)
+            {
+                IntPtr h = wins[i];
+                try
+                {
+                    if (!_before.ContainsKey(h))
+                    {
+                        WINDOWPLACEMENT wp = new WINDOWPLACEMENT();
+                        wp.length = Marshal.SizeOf(typeof(WINDOWPLACEMENT));
+                        if (GetWindowPlacement(h, ref wp)) _before[h] = wp;
+                    }
+                    // Automatic append and fit reflow must not pull a fullscreen/maximized
+                    // window back to the layout size. Only an explicit manual "Line up"
+                    // (non-append, non-reflow) may desmaximize it.
+                    if ((append || reflow) && IsFullscreenLike(h)) continue;
+                    if (!append && !reflow && (StyleOf(h) & WS_MAXIMIZE) != 0) ShowWindow(h, SW_SHOWNOACTIVATE);
+                    int cell = i;
+                    if (append)
+                    {
+                        cell = 0;
+                        while (taken.Contains(cell)) cell++;
+                        taken.Add(cell);
+                    }
+                    _slot[h] = cell;
+                    int slot = cell % perScreen;
+                    int col = slot % cols, row = slot / cols;
+                    int seenLeft = fromRight ? mi.rcWork.Right - visW - col * (visW + gap) : mi.rcWork.Left + col * (visW + gap);
+                    int seenTop = fromBottom ? mi.rcWork.Bottom - visH - row * (visH + gap) : mi.rcWork.Top + row * (visH + gap);
+                    int x = seenLeft - insetL, y = seenTop - insetT;
+                    FreeResize(h, x, y, outerW, outerH, false);
+                    // Keep the full target rect (client size + outer position/size) so
+                    // Keep() can snap the window back to its cell after a restore/drag.
+                    _kept[h] = new int[] { cw, ch, x, y, outerW, outerH };
+                    placed++;
+                }
+                catch (Exception ex) { Warn("Tile: " + ex.Message); }
+            }
+            return placed;
+        }
+    }
+
+    // Puts every tiled window back where and as it was before, and stops keeping
+    // them small. Returns how many were put back.
+    public static int Untile()
+    {
+        lock (_sync)
+        {
+            int back = 0;
+            foreach (KeyValuePair<IntPtr, WINDOWPLACEMENT> kv in _before)
+            {
+                if (!IsWindow(kv.Key)) continue;
+                try
+                {
+                    WINDOWPLACEMENT wp = kv.Value;
+                    // Without taking the focus, unless it was maximized.
+                    if (wp.showCmd != SW_SHOWMAXIMIZED) wp.showCmd = SW_SHOWNOACTIVATE;
+                    if (SetWindowPlacement(kv.Key, ref wp)) back++;
+                }
+                catch (Exception ex) { Warn("Untile: " + ex.Message); }
+            }
+            _before.Clear();
+            _kept.Clear();
+            _slot.Clear();
+            return back;
+        }
+    }
+
+    static void EnsureKeeper()
+    {
+        lock (_keeperLock)
+        {
+            if (_keeper != null) return;
+            _keeper = new Thread(delegate()
+            {
+                while (true)
+                {
+                    try { Thread.Sleep(KeepEveryMs); Keep(); }
+                    catch (Exception ex) { Warn("Keep small: " + ex.Message); }
+                }
+            });
+            _keeper.IsBackground = true;
+            _keeper.Start();
+        }
+    }
+
+    // Runs while windows are tiled: snaps each kept window back to its fixed cell
+    // (size AND position). A maximized/fullscreen or minimized window is skipped but
+    // stays in _kept/_slot (its cell stays reserved) so it returns to place when the
+    // user restores it. A window being dragged/resized by the user (GUI_INMOVESIZE)
+    // is left alone for that round; once released it snaps back to its cell.
+    static void Keep()
+    {
+        if ((GetAsyncKeyState(0x01) & 0x8000) != 0) return; // left mouse button down
+        lock (_sync)
+        {
+            foreach (IntPtr h in new List<IntPtr>(_kept.Keys))
+            {
+                if (!IsWindow(h)) { _kept.Remove(h); _before.Remove(h); _slot.Remove(h); continue; }
+                if (IsIconic(h) || IsHungAppWindow(h) || IsFullscreenLike(h)) continue;
+                if (IsBeingDragged(h)) continue;
+                int[] want = _kept[h];
+                RECT win, client;
+                if (!GetWindowRect(h, out win) || !GetClientRect(h, out client)) continue;
+                // Back-compat: old kept entries only stored the client size.
+                if (want.Length < 6)
+                {
+                    int haveW0 = client.Right - client.Left, haveH0 = client.Bottom - client.Top;
+                    if (Math.Abs(haveW0 - want[0]) <= 2 && Math.Abs(haveH0 - want[1]) <= 2) continue;
+                    int frameW0 = (win.Right - win.Left) - haveW0, frameH0 = (win.Bottom - win.Top) - haveH0;
+                    FreeResize(h, 0, 0, want[0] + frameW0, want[1] + frameH0, true);
+                    continue;
+                }
+                int haveW = client.Right - client.Left, haveH = client.Bottom - client.Top;
+                int wantW = want[0], wantH = want[1], wantX = want[2], wantY = want[3], wantOW = want[4], wantOH = want[5];
+                bool sizeOff = Math.Abs(haveW - wantW) > 2 || Math.Abs(haveH - wantH) > 2;
+                bool posOff = Math.Abs(win.Left - wantX) > 2 || Math.Abs(win.Top - wantY) > 2
+                    || Math.Abs((win.Right - win.Left) - wantOW) > 2 || Math.Abs((win.Bottom - win.Top) - wantOH) > 2;
+                if (!sizeOff && !posOff) continue;
+                // Recompute outer size from the current frame so a frame change
+                // (e.g. after restore) doesn't drift the client area.
+                int frameW = (win.Right - win.Left) - haveW;
+                int frameH = (win.Bottom - win.Top) - haveH;
+                int outerW = wantW + frameW;
+                int outerH = wantH + frameH;
+                FreeResize(h, wantX, wantY, outerW, outerH, false);
+                // Refresh stored outer size to match the frame we just observed.
+                want[4] = outerW;
+                want[5] = outerH;
+            }
+        }
+    }
+}
+
+// ── hidden windows ─────────────────────────────────────────────────────────
+// "Hidden" accounts (headless): the window is minimized first (a minimized
+// Roblox draws nothing) and then hidden, so it has no window and no taskbar
+// button either. The window keeps its minimized state while hidden. Only
+// ShowWindow is used, the same call the taskbar makes; nothing is read from
+// or put into the client. When the helper exits, every hidden window is put
+// back on the taskbar (minimized).
+internal static class HiddenWindows
+{
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+
+    delegate bool EnumWindowsProcHidden(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProcHidden callback, IntPtr lParam);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hWnd);
+
+    const int SW_HIDE = 0;
+    const int SW_SHOWMINNOACTIVE = 7;
+
+    static readonly object _lock = new object();
+    static readonly Dictionary<int, IntPtr> _byPid = new Dictionary<int, IntPtr>();
+
+    // The remembered window of pid, if it still belongs to that process.
+    static IntPtr Valid(int pid)
+    {
+        IntPtr h;
+        if (!_byPid.TryGetValue(pid, out h)) return IntPtr.Zero;
+        uint owner;
+        if (!IsWindow(h) || GetWindowThreadProcessId(h, out owner) == 0 || owner != (uint)pid)
+        {
+            _byPid.Remove(pid); // closed: nothing to show any more
+            return IntPtr.Zero;
+        }
+        return h;
+    }
+
+    // This helper was restarted and no longer remembers the window, but it is
+    // still hidden (invisible, minimized, titled, owned by the process). Only
+    // used when someone asks for the window back, so an unrelated hidden Roblox
+    // window is never touched on its own.
+    static IntPtr FindStranded(int pid)
+    {
+        IntPtr found = IntPtr.Zero;
+        EnumWindows(delegate(IntPtr h, IntPtr l)
+        {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner != (uint)pid || IsWindowVisible(h) || GetWindowTextLength(h) == 0 || !IsIconic(h)) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    // The client's game window: the largest visible, titled window that process owns.
+    static IntPtr LargestWindowOf(int pid)
+    {
+        IntPtr best = IntPtr.Zero;
+        long bestArea = 0;
+        EnumWindows(delegate(IntPtr h, IntPtr lp)
+        {
+            uint owner;
+            GetWindowThreadProcessId(h, out owner);
+            if (owner != (uint)pid) return true;
+            if (!IsWindowVisible(h) || GetWindowTextLength(h) == 0) return true;
+            RECT r;
+            if (!GetWindowRect(h, out r)) return true;
+            long area = (long)(r.Right - r.Left) * (long)(r.Bottom - r.Top);
+            if (area > bestArea) { bestArea = area; best = h; }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+
+    public static bool Hide(int pid)
+    {
+        lock (_lock)
+        {
+            IntPtr h = LargestWindowOf(pid);
+            if (h == IntPtr.Zero)
+            {
+                // Already hidden by us (Roblox hasn't shown it again): done.
+                IntPtr known = Valid(pid);
+                if (known == IntPtr.Zero)
+                {
+                    known = FindStranded(pid);
+                    if (known != IntPtr.Zero) _byPid[pid] = known; // remembered again
+                }
+                return known != IntPtr.Zero && !IsWindowVisible(known);
+            }
+            if (!IsIconic(h)) ShowWindow(h, SW_SHOWMINNOACTIVE);
+            ShowWindow(h, SW_HIDE);
+            _byPid[pid] = h;
+            return true;
+        }
+    }
+
+    // Back on the taskbar but still minimized, without taking focus: for
+    // showing many at once, where popping each one up would be in the way.
+    public static bool Unhide(int pid)
+    {
+        lock (_lock)
+        {
+            IntPtr h;
+            _byPid.TryGetValue(pid, out h);
+            _byPid.Remove(pid);
+            if (h == IntPtr.Zero || !IsWindow(h)) h = FindStranded(pid);
+            if (h == IntPtr.Zero) h = LargestWindowOf(pid);
+            if (h == IntPtr.Zero) return false;
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+            return true;
+        }
+    }
+
+    // Anti-AFK's list of windows, plus the hidden ones of the given processes.
+    public static void AddTo(System.Collections.Generic.HashSet<uint> pids, System.Collections.Generic.Dictionary<uint, IntPtr> windows)
+    {
+        lock (_lock)
+        {
+            foreach (uint pid in pids)
+            {
+                if (windows.ContainsKey(pid)) continue;
+                IntPtr h = Valid((int)pid);
+                if (h != IntPtr.Zero) windows[pid] = h;
+            }
+        }
+    }
+
+    // On exit: every hidden window back on the taskbar, minimized.
+    public static void ShowAll()
+    {
+        lock (_lock)
+        {
+            foreach (var kv in _byPid)
+                if (IsWindow(kv.Value)) ShowWindow(kv.Value, SW_SHOWMINNOACTIVE);
+            _byPid.Clear();
+        }
+    }
+}
+

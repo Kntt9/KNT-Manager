@@ -321,11 +321,16 @@ pub async fn start_antiafk(app: &AppHandle, state: &AppState) {
     if deadline < 60 {
         deadline = 19 * 60; // 19 min, under the ~20-min idle kick
     }
-    // vk 0 = helper default (VK_SHIFT).
+    // vk 0 = helper default (VK_SHIFT); otherwise the key chosen in Settings.
+    let vk = s
+        .get("antiAfkKey")
+        .and_then(|v| v.as_i64())
+        .filter(|k| *k > 0 && *k < 256)
+        .unwrap_or(0);
     match crate::helper::call(
         app,
         state,
-        &format!("antiafk|{}|0", deadline),
+        &format!("antiafk|{}|{}", deadline, vk),
         crate::helper::DEFAULT_TIMEOUT,
     )
     .await
@@ -407,7 +412,7 @@ async fn tasklist(filter_image: &str) -> Option<String> {
 
 // Asks the resident helper instead of shelling out and regex-parsing CSV.
 // Falls back to tasklist() only if the helper can't be started at all.
-async fn native_pids(app: &AppHandle, state: &AppState) -> Option<std::collections::HashSet<u32>> {
+pub(crate) async fn native_pids(app: &AppHandle, state: &AppState) -> Option<std::collections::HashSet<u32>> {
     if !cfg!(windows) {
         return Some(std::collections::HashSet::new());
     }
@@ -440,7 +445,7 @@ async fn native_pids(app: &AppHandle, state: &AppState) -> Option<std::collectio
 // know" — an empty Some means "no home process", but None means the probe
 // itself failed, and conflating the two is what used to drain every home
 // account (and fire roblox:closed for all of them) on a single slow tick.
-async fn home_pids(app: &AppHandle, state: &AppState) -> Option<std::collections::HashSet<u32>> {
+pub(crate) async fn home_pids(app: &AppHandle, state: &AppState) -> Option<std::collections::HashSet<u32>> {
     if !cfg!(windows) {
         return Some(std::collections::HashSet::new());
     }
@@ -813,7 +818,7 @@ pub async fn sync_running_instances(app: &AppHandle, state: &AppState) -> Result
     let _ = app.emit("roblox:count", running_count);
 
     if state.watched_accounts.lock().unwrap().is_empty() && state.home_accounts.lock().unwrap().is_empty() {
-        stop_watch_poll_if_idle(state);
+        stop_watch_poll_if_idle(app, state);
     } else {
         start_watch_poll(app, app.clone());
         ensure_pid_watcher(app, state).await;
@@ -865,6 +870,12 @@ fn trim_process_memory(pid: u32) -> bool {
 #[cfg(not(windows))]
 fn trim_process_memory(_pid: u32) -> bool {
     false
+}
+
+/// Trim hook for the governor's background-clients memory trim. Keeps the
+/// actual win32 call private here and lets governor.rs stay platform-light.
+pub(crate) fn trim_for_governor(pid: u32) {
+    let _ = trim_process_memory(pid);
 }
 
 // Matches Task Manager's own priority names/mapping (its "Low" is
@@ -1064,7 +1075,7 @@ pub async fn kill_all_roblox(app: &AppHandle, state: &AppState) -> Value {
         state.account_pids.lock().unwrap().clear();
         state.manual_priority.lock().unwrap().clear();
         state.home_accounts.lock().unwrap().clear();
-        stop_watch_poll_if_idle(state);
+        stop_watch_poll_if_idle(app, state);
         persist_instances(state);
         notify(app, &watched_ids);
         return serde_json::json!({ "ok": false, "error": "Windows only" });
@@ -1099,7 +1110,7 @@ pub async fn kill_all_roblox(app: &AppHandle, state: &AppState) -> Value {
         state.account_pids.lock().unwrap().clear();
         state.manual_priority.lock().unwrap().clear();
         state.home_accounts.lock().unwrap().clear();
-        stop_watch_poll_if_idle(state);
+        stop_watch_poll_if_idle(app, state);
         persist_instances(state);
         notify(app, &watched_ids);
         for id in &home_ids {
@@ -1237,7 +1248,7 @@ pub async fn kill_all_roblox(app: &AppHandle, state: &AppState) -> Value {
     state.account_pids.lock().unwrap().clear();
     state.manual_priority.lock().unwrap().clear();
     state.home_accounts.lock().unwrap().clear();
-    stop_watch_poll_if_idle(state);
+    stop_watch_poll_if_idle(app, state);
     persist_instances(state);
 
     restart_mutex_holder(app, state).await;
@@ -1506,7 +1517,7 @@ pub async fn kill_account_roblox(app: &AppHandle, state: &AppState, account_id: 
         state.home_accounts.lock().unwrap().remove(account_id);
         state.home_retry_deadline.lock().unwrap().remove(account_id);
         clear_manual_priority(state, account_id);
-        stop_watch_poll_if_idle(state);
+        stop_watch_poll_if_idle(app, state);
         persist_instances(state);
         if success {
             let _ = app.emit("roblox:closed", account_id);
@@ -1619,6 +1630,53 @@ async fn close_singleton_handles_only(app: &AppHandle, state: &AppState) {
     }
 }
 
+// ---- shared sign-in file (protect each client's sign-in) ----
+fn sign_in_protection_enabled() -> bool {
+    crate::settings::get_bool("protectSignIn", true) && crate::settings::get_bool("multiInstance", true)
+}
+
+async fn set_sign_in_lock(app: &AppHandle, state: &AppState, hold: bool) {
+    let cmd = if hold { "signin|on" } else { "signin|off" };
+    match crate::helper::call(app, state, cmd, crate::helper::DEFAULT_TIMEOUT).await {
+        Ok(reply) if hold && reply.trim() != "1" => emit_log(
+            app,
+            "warn",
+            "launch",
+            "Could not protect the Roblox sign-in file. Clients may swap accounts (error 773); close any open Roblox windows and try again.",
+            None,
+        ),
+        Ok(_) => {}
+        Err(e) => eprintln!("[signin] {cmd}: {e}"),
+    }
+}
+
+/// Called just before a client starts, so a launch that fails earlier leaves
+/// the file alone.
+pub async fn protect_sign_in_for_launch(app: &AppHandle, state: &AppState) {
+    if sign_in_protection_enabled() {
+        set_sign_in_lock(app, state, true).await;
+        state.signin_held.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Gives the file back once nothing this app launched is running, so a Roblox
+/// client opened normally (outside the app) can sign in as usual.
+pub async fn release_sign_in_if_idle(app: &AppHandle, state: &AppState) {
+    if state.watched_accounts.lock().unwrap().is_empty() {
+        if state.signin_held.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            set_sign_in_lock(app, state, false).await;
+        }
+    }
+}
+
+/// Matches the lock to the setting, after it changes while instances may be up.
+pub async fn sync_sign_in_protection(app: &AppHandle, state: &AppState) {
+    let running = !state.watched_accounts.lock().unwrap().is_empty();
+    let hold = running && sign_in_protection_enabled();
+    state.signin_held.store(hold, std::sync::atomic::Ordering::SeqCst);
+    set_sign_in_lock(app, state, hold).await;
+}
+
 async fn close_singleton_and_hold_mutex(app: &AppHandle, state: &AppState) {
     if !cfg!(windows) {
         return;
@@ -1627,6 +1685,7 @@ async fn close_singleton_and_hold_mutex(app: &AppHandle, state: &AppState) {
     // mutex -- so this still guarantees the mutex is held before we launch.
     start_mutex_holder(app, state).await;
     close_singleton_handles_only(app, state).await;
+    protect_sign_in_for_launch(app, state).await;
 }
 
 // Third-party bootstrappers (Bloxstrap, Froststrap, Voidstrap, Fishstrap)
@@ -1757,8 +1816,21 @@ async fn spawn_roblox_direct(
 const MISS_THRESHOLD: u32 = 2;
 pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 pub const LAUNCH_DELAY_MS: i64 = 15_000;
+// Slack when matching a "new" Roblox process to the launch that produced it.
+// Bootstrappers (the official updater on update day, Bloxstrap/Fishstrap) and
+// the client's own re-exec need a moment before the real game process exists.
+const HANDOFF_SLACK_MS: i64 = 5_000;
+// How long after a launch a replacement client process is still accepted.
+// Past this window a dead PID means the instance really closed.
+const HANDOFF_ADOPT_WINDOW_MS: i64 = 180_000;
 
 fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// Milliseconds since the epoch, exposed for modules that only need the clock
+/// (bandwidth's QoS bookkeeping).
+pub fn now_ms_u64() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
@@ -1779,12 +1851,22 @@ fn auto_relaunch_allowed(state: &AppState, account_id: &str) -> bool {
     true
 }
 
-fn stop_watch_poll_if_idle(state: &AppState) {
+fn stop_watch_poll_if_idle(app: &AppHandle, state: &AppState) {
     if state.watched_accounts.lock().unwrap().is_empty() && state.home_accounts.lock().unwrap().is_empty() {
         if let Some(handle) = state.watch_handle.lock().unwrap().take() {
             handle.abort();
         }
         stop_pid_watcher(state);
+        // Hand the sign-in file back once nothing this app launched is still
+        // running, so a client opened outside the manager can sign in. Spawned
+        // because this is called from sync paths and the helper call is async.
+        if state.signin_held.load(Ordering::SeqCst) {
+            let app2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let st = app2.state::<AppState>();
+                release_sign_in_if_idle(&app2, &st).await;
+            });
+        }
     }
 }
 
@@ -1871,17 +1953,43 @@ fn start_watch_poll(app: &AppHandle, state_handle: tauri::AppHandle) {
 }
 
 pub async fn watch_roblox(app: &AppHandle, account_id: &str) {
+    mark_watched(app, account_id);
+    let st = app.state::<AppState>();
+    ensure_pid_watcher(app, &st).await;
+}
+
+// FILETIME (100ns since 1601-01-01) -> ms since the Unix epoch.
+fn filetime_to_epoch_ms(ft: u64) -> i64 {
+    (ft / 10_000) as i64 - 116_444_736_00000i64
+}
+
+// True when a process was born at/just before the launch we are evaluating.
+// Anything older belonged to somebody else (a client the user opened outside
+// the manager), so it must never be attributed to this account.
+fn started_by_this_launch(born_ms: i64, launched_at: i64) -> bool {
+    born_ms >= launched_at - HANDOFF_SLACK_MS
+}
+
+// Registers an account as watched the instant its process exists, before the
+// UI is told it started. The accounts grid reconciles against this map every
+// 3 s, so announcing "started" while the map was still empty let a single
+// poll flip the card back to idle -- the "green shows up, then vanishes a few
+// seconds later while the account is actually open" report. Idempotent: an
+// account that is already watched keeps its original grace deadline instead
+// of pushing close-detection further into the future.
+fn mark_watched(app: &AppHandle, account_id: &str) {
     let st = app.state::<AppState>();
     st.watched_accounts
         .lock()
         .unwrap()
-        .insert(account_id.to_string(), now_ms() + LAUNCH_DELAY_MS);
+        .entry(account_id.to_string())
+        .or_insert_with(|| now_ms() + LAUNCH_DELAY_MS);
     st.miss_counts
         .lock()
         .unwrap()
-        .insert(account_id.to_string(), 0);
+        .entry(account_id.to_string())
+        .or_insert(0);
     start_watch_poll(app, app.clone());
-    ensure_pid_watcher(app, &st).await;
 }
 
 static WATCH_TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
@@ -1889,7 +1997,7 @@ static WATCH_TICK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 async fn watch_tick(app: &AppHandle) {
     let state = app.state::<AppState>();
     if state.watched_accounts.lock().unwrap().is_empty() && state.home_accounts.lock().unwrap().is_empty() {
-        stop_watch_poll_if_idle(&state);
+        stop_watch_poll_if_idle(app, &state);
         return;
     }
     // Re-entrancy guard: a slow tick under heavy load can outlast
@@ -1992,7 +2100,9 @@ async fn watch_tick(app: &AppHandle) {
         // user opened outside MultiRoblox, or one left over from a previous
         // session) is what used to pin a closed account on Running forever
         // and stop the count from ever coming down. Custom-launcher accounts
-        // get their real client PID captured at launch time instead.
+        // get their real client PID captured at launch time instead. The one
+        // exception is the bounded handoff adoption below, which only accepts
+        // a process born at/after THIS launch and only for a few minutes.
         let is_manual_kill = state.manual_kills.lock().unwrap().contains(&account_id);
         if !orphans.is_empty() && !is_manual_kill && pid.is_none() {
             let adopted = orphans.remove(0);
@@ -2002,6 +2112,50 @@ async fn watch_tick(app: &AppHandle) {
                 .unwrap()
                 .insert(account_id.clone(), adopted);
             running = true;
+        } else if !orphans.is_empty() && !is_manual_kill {
+            // The PID we attributed died, but the game may still be up: the
+            // official updater (right after a client update) and third-party
+            // bootstrappers start the real client as a child and exit, and the
+            // client itself can re-exec on some machines. That used to look
+            // exactly like a close two seconds later -- green card, then idle
+            // while the account was open. Adopt only a process born at/after
+            // this launch, and only inside the handoff window, so an unrelated
+            // client can never be picked up.
+            let launched_at = ready_at - LAUNCH_DELAY_MS;
+            let within_window = now - launched_at <= HANDOFF_ADOPT_WINDOW_MS;
+            let mut picked = None;
+            if within_window {
+                let mut i = 0;
+                while i < orphans.len() {
+                    let candidate = orphans[i];
+                    let born = process_start_time(candidate)
+                        .map(filetime_to_epoch_ms)
+                        .unwrap_or(i64::MIN);
+                    if started_by_this_launch(born, launched_at) {
+                        picked = Some(orphans.remove(i));
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            if let Some(adopted) = picked {
+                state
+                    .account_pids
+                    .lock()
+                    .unwrap()
+                    .insert(account_id.clone(), adopted);
+                emit_log(
+                    app,
+                    "info",
+                    "launch",
+                    &format!(
+                        "Re-attributed a new Roblox process (PID {}) to account {} -- the client restarted itself after launch",
+                        adopted, account_id
+                    ),
+                    Some(serde_json::json!({ "accountId": account_id, "pid": adopted })),
+                );
+                running = true;
+            }
         }
         if !running {
             let misses = {
@@ -2227,7 +2381,7 @@ async fn watch_tick(app: &AppHandle) {
         });
     }
 
-    stop_watch_poll_if_idle(&state);
+    stop_watch_poll_if_idle(app, &state);
 }
 
 // ---- launch ----
@@ -2556,6 +2710,9 @@ pub async fn do_launch(
                 .lock()
                 .unwrap()
                 .insert(account_id.to_string(), tracked_pid);
+            // The governor's loading window starts here: the client must not be
+            // throttled or restarted while it is still streaming its first assets.
+            crate::governor::note_launch(tracked_pid);
             // Mirror it out straight away: the attribution is only useful for
             // startup recovery if it survives the app being closed with this
             // client still open.
@@ -2566,6 +2723,23 @@ pub async fn do_launch(
             // CSRF/ticket fetches and the inter-launch stagger for every
             // account after the first) is what made the UI's "launched"
             // color feel like it lagged the real state of the world.
+            // Watched BEFORE announcing, so the 3 s reconciler never sees a
+            // "started" account missing from the watched set.
+            mark_watched(app, account_id);
+            // Headless is on: the new client starts hidden (minimized + hidden,
+            // no window or taskbar button). Delayed briefly so the game window
+            // has appeared before it is found and hidden; a client that never
+            // shows a window simply has nothing to hide.
+            if crate::settings::get_bool("hideWindows", false) {
+                let app2 = app.clone();
+                let pid2 = tracked_pid;
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    let st = app2.state::<AppState>();
+                    let cmd = format!("winmode|{}|hide", pid2);
+                    let _ = crate::helper::call(&app2, &st, &cmd, crate::helper::DEFAULT_TIMEOUT).await;
+                });
+            }
             let _ = app.emit("roblox:started", account_id);
         }
         None => {
@@ -2588,6 +2762,7 @@ pub async fn do_launch(
                     .unwrap()
                     .insert(account_id.to_string(), pid);
                 persist_instances(state);
+                mark_watched(app, account_id);
                 let _ = app.emit("roblox:started", account_id);
             }
         }
@@ -2674,4 +2849,36 @@ fn find_username(accounts: &[Value], account_id: &str) -> Option<String> {
         .and_then(|a| a.get("username"))
         .and_then(|v| v.as_str())
         .map(|s| s.to_string())
+}
+
+#[cfg(test)]
+mod tracking_tests {
+    use super::*;
+
+    #[test]
+    fn the_client_launched_by_us_counts_as_ours() {
+        let launched_at = 1_700_000_000_000;
+        // Born a moment before the spawn call (bootstrapper already running).
+        assert!(started_by_this_launch(launched_at - 2_000, launched_at));
+        // Born exactly at launch, and the child that appears seconds later.
+        assert!(started_by_this_launch(launched_at, launched_at));
+        assert!(started_by_this_launch(launched_at + 4_000, launched_at));
+    }
+
+    #[test]
+    fn a_client_that_was_already_running_is_never_adopted() {
+        let launched_at = 1_700_000_000_000;
+        // Any process older than the launch slack belongs to somebody else.
+        assert!(!started_by_this_launch(launched_at - 5_001, launched_at));
+        assert!(!started_by_this_launch(launched_at - 600_000, launched_at));
+        // No readable creation time is no evidence: never adopt.
+        assert!(!started_by_this_launch(i64::MIN, launched_at));
+    }
+
+    #[test]
+    fn filetime_converts_to_unix_epoch_ms() {
+        // 2026-01-01T00:00:00Z as FILETIME ticks.
+        let ft = (1_767_225_600_000_i64 + 116_444_736_00000_i64) as u64 * 10_000;
+        assert_eq!(filetime_to_epoch_ms(ft), 1_767_225_600_000);
+    }
 }

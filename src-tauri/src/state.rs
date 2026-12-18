@@ -29,6 +29,13 @@ pub struct AppState {
     pub helper_restarts: Mutex<Vec<i64>>,
     pub helper_next_attempt: Mutex<i64>,
     pub antiafk_on: AtomicBool,
+    /// Set by the tray menu's Quit (and by anything else that really wants to
+    /// exit) so the close handler lets the window close instead of hiding it.
+    pub quitting: AtomicBool,
+    /// Tracks whether we've sent `signin|on` to the helper and haven't yet
+    /// sent the matching `signin|off`. Prevents spamming `signin|off` on
+    /// every idle check when nothing was actually held.
+    pub signin_held: AtomicBool,
 
     pub native_helper_path: Mutex<Option<Option<std::path::PathBuf>>>, // Some(None) = unavailable
     pub account_pids: Mutex<HashMap<String, u32>>,
@@ -103,6 +110,8 @@ impl AppState {
             helper_restarts: Mutex::new(Vec::new()),
             helper_next_attempt: Mutex::new(0),
             antiafk_on: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
+            signin_held: AtomicBool::new(false),
             native_helper_path: Mutex::new(None),
             account_pids: Mutex::new(HashMap::new()),
             manual_priority: Mutex::new(HashMap::new()),
