@@ -72,13 +72,14 @@ function workspaceAccountRow(account) {
   const category = categories.find(item => item.id === account.categoryId);
   const selected = _selectedIds.has(account.id);
   const target = account.gameTarget || '';
+  const privateServer = target && (isServerInvite(target) || /[?&](?:privateServerLinkCode|linkCode)=/i.test(target));
   const targetName = target ? (_gameNameCache[account.id] || extractTargetLabel(target)) : t('layout.home');
   return `<div class="card account-table-row${selected ? ' is-selected' : ''}" data-id="${esc(account.id)}" role="row">
     <div class="account-selection" role="cell"><input class="account-select" type="checkbox" onchange="workspaceSelect(this)" ${selected ? 'checked' : ''} aria-label="${esc(t('layout.selectAccount',{name:account.nickname || account.username}))}"/></div>
     <div class="account-identity" role="cell"><span class="material-icons-round drag-handle" aria-hidden="true">drag_indicator</span><div class="card-av" id="av-${esc(account.id)}">${esc((account.username || '?')[0].toUpperCase())}</div><div class="card-id"><div class="card-name">${esc(account.nickname || account.username || '?')}</div><div class="card-uid">@${esc(account.username || '?')}${category ? ' · '+esc(category.name) : ''}</div></div></div>
     <div class="account-groups" role="cell" title="${esc(groupNames)}">${groups.length ? '<span>'+esc(groups[0].name)+'</span>'+(groups.length > 1 ? '<small>+'+(groups.length-1)+'</small>' : '') : '<span class="text-muted">—</span>'}</div>
     <div role="cell"><span class="card-state" data-state="${state.state}">${esc(state.label)}</span></div>
-    <div class="account-destination" role="cell"><span class="material-icons-round" aria-hidden="true">${target ? 'sports_esports' : 'home'}</span><div><strong id="gt-${esc(account.id)}">${esc(targetName)}</strong><small>${esc(target || t('layout.noGame'))}</small></div></div>
+    <div class="account-destination" role="cell"><span class="material-icons-round" aria-hidden="true">${privateServer ? 'lock' : target ? 'sports_esports' : 'home'}</span><div><strong id="gt-${esc(account.id)}" title="${esc(targetName)}">${esc(targetName)}</strong>${privateServer ? '' : '<small>'+esc(target || t('layout.noGame'))+'</small>'}</div></div>
     <div class="account-row-actions" role="cell" onclick="workspaceRowAction(event)"><button class="btn btn-launch" data-account-action="start" aria-label="${esc(t('launch.start'))}" title="${esc(t('launch.start'))}"><span class="material-icons-round" aria-hidden="true">play_arrow</span></button><button class="btn btn-ghost" data-account-action="game" aria-label="${esc(t('batch.setGame'))}" title="${esc(t('batch.setGame'))}"><span class="material-icons-round" aria-hidden="true">videogame_asset</span></button><button class="btn btn-ghost" data-account-action="more" aria-label="${esc(t('layout.moreActions'))}" title="${esc(t('layout.moreActions'))}"><span class="material-icons-round" aria-hidden="true">more_vert</span></button></div>
   </div>`;
 }
@@ -111,7 +112,7 @@ function workspaceSyncAccounts() {
   });
   const category = document.getElementById('account-category-filter');
   if (category) {
-    const options = '<option value="">'+esc(t('layout.allCategories'))+'</option><option value="nocat">'+esc(t('accounts.noCategory'))+'</option>'+categories.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.name)+'</option>').join('');
+    const options = '<option value="">'+esc(t('layout.allCategories'))+'</option><option value="nocat">'+esc(t('accounts.noCategory'))+'</option>'+categories.map(item=>'<option value="'+esc(item.id)+'" style="--dot:'+_hexOrFallback(item.color || catColor(item.id))+'">'+esc(item.name)+'</option>').join('');
     if (category.dataset.options !== options) { category.innerHTML = options; category.dataset.options = options; }
     category.value = _acctCategory;
   }
@@ -147,6 +148,7 @@ function workspaceGroupCatalog() {
     const members = pkgMembers(group), state = pkgState(group);
     return '<button class="group-catalog-item'+(group.id === _workspaceGroup ? ' selected' : '')+'" data-group-id="'+esc(group.id)+'" aria-pressed="'+String(group.id === _workspaceGroup)+'"><div class="catalog-top"><span class="catalog-icon material-icons-round" aria-hidden="true">groups</span><div><strong>'+esc(group.name)+'</strong><small>'+esc(t('groups.memberCount',{n:members.length,s:members.length !== 1 ? 's' : ''}))+'</small></div><span class="material-icons-round" aria-hidden="true">chevron_right</span></div><div class="catalog-avatars">'+members.slice(0,5).map(account=>'<span title="'+esc(account.nickname || account.username)+'">'+(account.userId && _avatarCache[account.userId] ? '<img alt="" src="'+esc(_avatarCache[account.userId])+'"/>' : esc((account.username || '?')[0].toUpperCase()))+'</span>').join('')+'</div><div class="catalog-destination">'+pkgGameMarkup(group.link)+'<b>'+state.running+'/'+state.total+'</b></div></button>';
   }).join('');
+  Hub.catalog();
   catalog.onclick = event => {
     const button = event.target.closest('[data-group-id]');
     if (button) { _workspaceGroup = button.dataset.groupId; workspaceGroupCatalog(); }
@@ -184,12 +186,18 @@ function workspaceLaunchDetails(account, gameName) {
 function workspaceDistribute(id) {
   const group = packages.find(item => item.id === id);
   if (!group) return;
-  const members = pkgMembers(group).filter(account => !_launchedIds.has(account.id));
+  const members = pendingMembers(group);
+  const snapshot = routeSignature(group);
+  if (!_pkgPublicPlace(group.link)) return toast(t('hub.invalid'),'err');
   document.getElementById('distribute-group-name').textContent = group.name;
   document.getElementById('distribute-members').innerHTML = members.map(account=>'<div class="distribution-member"><span class="inspector-avatar">'+esc((account.username || '?')[0].toUpperCase())+'</span><strong>'+esc(account.nickname || account.username)+'</strong><span>'+esc(t('layout.pendingDestination'))+'</span></div>').join('') || '<p>'+esc(t('layout.noPendingMembers'))+'</p>';
   const start = document.getElementById('distribute-start');
   start.disabled = !members.length;
-  start.onclick = () => { closeModal('m-distribute'); distributePkg(id); };
+  start.onclick = () => {
+    closeModal('m-distribute');
+    if (!packages.includes(group) || snapshot!==routeSignature(group)) return toast(t('hub.changed'),'err');
+    distributePkg(id,members.map(m=>m.id));
+  };
   openModal('m-distribute');
 }
 
@@ -317,25 +325,40 @@ function workspaceInstallControls(batch) {
     });
     batch.replaceChildren(header,actions);
   }
-  const workspace = document.querySelector('.account-workspace');
-  const toggle = document.createElement('button'); toggle.id = 'group-panel-toggle';
-  toggle.className = 'group-panel-toggle'; toggle.setAttribute('aria-controls','account-group-panel');
-  toggle.innerHTML = '<span class="material-icons-round" aria-hidden="true">chevron_right</span>';
-  toggle.onclick = () => workspaceToggleInspector();
-  workspace.append(toggle);
-  let collapsed = false;
-  try { collapsed = localStorage.getItem('knt_group_panel_collapsed') === '1'; } catch {}
-  workspace.classList.toggle('group-panel-collapsed',collapsed);
-  document.getElementById('account-group-panel').hidden = collapsed;
+  const toggle = document.createElement('button');
+  toggle.id = 'group-panel-toggle';
+  toggle.className = 'group-panel-toggle';
+  toggle.setAttribute('aria-controls','account-group-panel');
+  toggle.innerHTML = '<span class="material-icons-round" aria-hidden="true">groups</span><span data-i18n="nav.groups"></span><span class="material-icons-round" aria-hidden="true"></span>';
+  document.querySelector('#page-accounts > .ph').append(toggle);
+  const narrow = window.matchMedia('(max-width: 1159px)');
+  const panel = document.getElementById('account-group-panel');
+  let desktopCollapsed = false;
+  try { desktopCollapsed = localStorage.getItem('knt_group_panel_collapsed') === '1'; } catch {}
+  const syncPanel = () => {
+    panel.hidden = narrow.matches || desktopCollapsed;
+    workspaceInspectorToggleLabel();
+  };
+  narrow.addEventListener('change',syncPanel);
+  panel.hidden = narrow.matches || desktopCollapsed;
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    if (!narrow.matches) {
+      desktopCollapsed = panel.hidden;
+      try { localStorage.setItem('knt_group_panel_collapsed',desktopCollapsed ? '1' : '0'); } catch {}
+    }
+    workspaceInspectorToggleLabel();
+    if (narrow.matches && !panel.hidden) panel.querySelector('input,button')?.focus();
+  };
+  panel.addEventListener('keydown',event=>{
+    if (event.key === 'Escape' && narrow.matches && !panel.hidden) {
+      event.stopPropagation();
+      toggle.click();
+      toggle.focus();
+    }
+  });
 }
 
-function workspaceToggleInspector() {
-  const workspace = document.querySelector('.account-workspace');
-  const collapsed = workspace.classList.toggle('group-panel-collapsed');
-  document.getElementById('account-group-panel').hidden = collapsed;
-  try { localStorage.setItem('knt_group_panel_collapsed',collapsed ? '1' : '0'); } catch {}
-  workspaceInspectorToggleLabel();
-}
 function workspaceInspectorToggleLabel() {
   const button = document.getElementById('group-panel-toggle');
   if (!button) return;
@@ -343,7 +366,7 @@ function workspaceInspectorToggleLabel() {
   button.title = t(collapsed ? 'rework.showGroup' : 'rework.hideGroup');
   button.setAttribute('aria-label',button.title);
   button.setAttribute('aria-expanded',String(!collapsed));
-  button.firstElementChild.textContent = collapsed ? 'chevron_left' : 'chevron_right';
+  button.lastElementChild.textContent = collapsed ? 'chevron_left' : 'chevron_right';
 }
 function workspaceInspectorOptions(query = '') {
   const select = document.getElementById('account-group-select');
@@ -353,6 +376,16 @@ function workspaceInspectorOptions(query = '') {
     .filter(group=>group.id === _inspectorGroupId || group.name.toLocaleLowerCase().includes(needle))
     .map(group=>'<option value="'+esc(group.id)+'">'+esc(group.name)+' · '+pkgMembers(group).length+'</option>').join('');
   select.value = _inspectorGroupId;
+  const shortcuts = document.getElementById('group-shortcuts');
+  if (!shortcuts) return;
+  const matches = packages.filter(group=>group.name.toLocaleLowerCase().includes(needle));
+  shortcuts.innerHTML = matches.map(group=>
+    '<button class="group-shortcut" data-pick-group="'+esc(group.id)+'">'+
+    '<span class="material-icons-round" aria-hidden="true">folder</span>'+
+    '<strong>'+esc(group.name)+'</strong><small>'+esc(t('ui.members'))+' · '+pkgMembers(group).length+'</small>'+
+    '<span class="material-icons-round" aria-hidden="true">chevron_right</span></button>'
+  ).join('') || '<p role="status">'+esc(t('ui.noGroupMatch'))+'</p>';
+
 }
 function workspaceRenderInspector() {
   const panel = document.getElementById('account-group-panel');
@@ -363,15 +396,25 @@ function workspaceRenderInspector() {
   if (signature === _inspectorSignature) { refreshAccountStatuses(); return; }
   _inspectorSignature = signature;
   const group = packages.find(g=>g.id === _inspectorGroupId);
-  const heading = '<div class="inspector-heading"><span class="material-icons-round" aria-hidden="true">groups</span>'+esc(t('ui.groupPanel'))+'</div>';
+  const heading = '<div class="inspector-heading"><span class="material-icons-round" aria-hidden="true">groups</span>'+esc(t(group ? 'ui.groupPanel' : 'nav.groups'))+'</div>';
   const selector = packages.length ? '<label class="inspector-label" for="inspector-search">'+esc(t('ui.chooseGroup'))+'</label><input id="inspector-search" class="sr-input inspector-search" placeholder="'+esc(t('rework.searchGroup'))+'" oninput="workspaceInspectorOptions(this.value)"/><select id="account-group-select" class="inspector-select" aria-label="'+esc(t('ui.chooseGroup'))+'" onchange="_inspectorGroupId=this.value;renderGroupInspector()"></select>' : '';
   panel.innerHTML = heading+selector+(group ?
     '<div class="inspector-destination-heading"><span class="inspector-label">'+esc(t('ui.destination'))+'</span><button class="btn btn-ghost group-game-picker-btn" data-group-action="game" title="'+esc(t('rework.pickerTitle'))+'" aria-label="'+esc(t('rework.pickerTitle'))+'"><span class="material-icons-round" aria-hidden="true">videogame_asset</span></button></div><div class="inspector-game">'+pkgGameMarkup(group.link || '')+'</div><div class="inspector-actions"><button class="btn btn-primary" data-group-action="start">'+esc(t('groups.startAll'))+'</button><button class="btn btn-ghost" data-group-action="distribute">'+esc(t('pkg.distribute'))+'</button><button class="btn btn-ghost" data-group-action="edit">'+esc(t('ui.manageGroup'))+'</button></div><span class="inspector-label">'+esc(t('ui.members'))+' · '+pkgMembers(group).length+'</span>'+pkgMembers(group).map(account=>{
       const state = accountUiState(account);
       return '<div class="inspector-member" data-account-id="'+esc(account.id)+'"><span class="inspector-avatar">'+esc((account.username || '?')[0].toUpperCase())+'</span><strong>'+esc(account.nickname || account.username)+'</strong><span class="card-state" data-state="'+state.state+'">'+esc(state.label)+'</span></div>';
-    }).join('') : '<div class="inspector-empty"><span class="material-icons-round">group_work</span><p>'+esc(t(packages.length ? 'rework.chooseGroup' : 'groups.emptyTitle'))+'</p><button class="btn btn-ghost" data-group-action="create">'+esc(t('groups.new'))+'</button></div>');
+    }).join('') :
+    '<div class="group-overview">'+(packages.length ? '' : '<p>'+esc(t('groups.emptyTitle'))+'</p>')+
+    '<button class="btn btn-ghost" data-group-action="create"><span class="material-icons-round" aria-hidden="true">add</span>'+esc(t('groups.new'))+'</button>'+
+    (packages.length ? '<div class="inspector-label">'+esc(t('ui.groupShortcuts'))+' · '+packages.length+'</div><div id="group-shortcuts"></div>' : '')+'</div>');
   workspaceInspectorOptions();
   panel.onclick = event=>{
+    const pick = event.target.closest('[data-pick-group]');
+    if (pick) {
+      _inspectorGroupId = pick.dataset.pickGroup;
+      renderGroupInspector();
+      document.getElementById('account-group-select')?.focus();
+      return;
+    }
     const action = event.target.closest('[data-group-action]')?.dataset.groupAction;
     if (action === 'create') openCreatePackage();
     if (action === 'edit') { _workspaceGroup = _inspectorGroupId; goTo('packages'); }
@@ -391,6 +434,11 @@ async function workspaceSaveGroup(id, patch) {
   if (_workspaceGroupSaving || _pkgLaunchJobs.has(id)) return false;
   const group = packages.find(item=>item.id === id);
   if (!group) return false;
+  if ('link' in patch) {
+    const d=destination(patch.link);
+    if (d.kind==='invalid'){toast(t('hub.invalid'),'err');return false;}
+    if(d.kind!=='public')patch={...patch,serverMode:'same'};
+  }
   _workspaceGroupSaving = true;
   try {
     const next = packages.map(item=>item.id === id ? {...item,...patch} : item);
@@ -454,6 +502,7 @@ function workspaceGroupEditor(card) {
   });
   const edit = card.querySelector('.pkg-card-actions [onclick^="openEditPackage"]');
   if (edit) edit.hidden=true;
+  Hub.mountGroup(card,group,editor,ordered,busy);
 }
 
 workspaceInstall();

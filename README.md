@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.5.0-6366f1?style=flat-square" alt="Version 2.5.0"/>
+  <img src="https://img.shields.io/badge/version-3.0.0-6366f1?style=flat-square" alt="Version 3.0.0"/>
   <img src="https://img.shields.io/badge/platform-Windows-2dd4bf?style=flat-square" alt="Windows"/>
   <img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square" alt="MIT License"/>
   <img src="https://img.shields.io/badge/stack-Tauri%202%20%E2%80%A2%20Rust%20%E2%80%A2%20Vanilla%20JS-f97316?style=flat-square" alt="Stack"/>
@@ -27,7 +27,7 @@
 - 📊 **Live dashboard** — real-time stats, running instances and recent activity
 - 🎨 **Theme engine** — 12 built-in themes with unique background textures (grain, stars, rays, hexagons…), custom themes, and full accent/border customization
 - 🔁 **Auto AFK** — keeps instances alive against the idle kick
-- 🧪 **Alt generator** — BloxGen / Altgen API integration plus a free manual generator with real-time Roblox username validation
+- **Manual signup** with Roblox
 - 📈 **Tracking** — monitor your accounts and games
 - 📦 **Manual backups** — password-protected, restorable on any PC
 - 🌐 **i18n** — Portuguese (BR) and English
@@ -42,7 +42,7 @@
 2. Run it — no installer needed, portable
 3. Windows 10/11 with **WebView2** runtime (usually preinstalled)
 
-The desktop app stores its data under `%APPDATA%\multiroblox`. Account cookies and passwords are encrypted locally; session cookies are sent to Roblox to authenticate requests. Optional account generators and Discord tracking contact their respective services.
+The desktop app stores its data under `%APPDATA%\multiroblox`. Account cookies and passwords are encrypted locally; session cookies are sent to Roblox to authenticate requests. Manual signup opens Roblox. Optional Discord tracking contacts Discord.
 
 The browser demo stores account data in plain `localStorage`. Generator API keys and manually generated credentials also use WebView `localStorage` in the desktop app; moving these secrets into encrypted storage is pending. See the [review and test guide](docs/REVIEW-ROUND-1.pt-BR.md) for confirmed limitations.
 

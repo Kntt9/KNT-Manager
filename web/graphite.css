@@ -3,8 +3,8 @@
    so light, high-contrast and custom themes continue to use this same geometry. */
 :root{
   --bg:#101419;--s1:#171d24;--s2:#1d252e;--s3:#26303b;--s4:#35404d;
-  --s1-rgb:23,29,36;--t1:#f0f2f7;--t2:#b4bdca;--t3:#8e9bac;
-  --bd:rgba(177,193,213,.12);--bd2:rgba(177,193,213,.23);--bd3:rgba(177,193,213,.38);
+  --s1-rgb:23,29,36;--t1:#f0f2f7;--t2:#b8c2cf;--t3:#9fabb9;
+  --bd:rgba(177,193,213,.14);--bd2:rgba(177,193,213,.24);--bd3:rgba(177,193,213,.4);
   --ac:#8b6cf0;--ac-h:#b49bff;--ac2:rgba(139,108,240,.14);--ac3:rgba(139,108,240,.38);
   --r:12px;--r2:8px;--r3:6px;--tb:44px;--sb:218px;
   --font:'Inter','Segoe UI',system-ui,sans-serif;--mono:Consolas,'Cascadia Code',monospace;

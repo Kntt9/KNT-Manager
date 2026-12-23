@@ -42,6 +42,7 @@
     getHomeIds: () => invoke('roblox_home_ids'),
     killHomeRoblox: () => invoke('roblox_kill_home'),
     arrangeRobloxWindows: () => invoke('roblox_arrange_windows'),
+    instanceMetrics: () => invoke('instance_metrics'),
     layoutWindows: (on, options) => invoke('roblox_layout', { on, options: options || null }),
     syncInstances: () => invoke('roblox_sync_instances'),
     trimRobloxMemory: () => invoke('roblox_trim_memory'),
@@ -74,6 +75,9 @@
     backupDelete: (name) => invoke('backup_delete', { name }),
     backupRestorePath: (path, password) => invoke('backup_restore_path', { path, password }),
     backupAutoPassword: () => invoke('backup_auto_password'),
+  backgroundPick: () => invoke('background_pick'),
+  backgroundRead: () => invoke('background_read'),
+  backgroundClear: () => invoke('background_clear'),
 
     multiInstanceStatus: () => invoke('multiinstance_status'),
     antiAfkStatus: () => invoke('antiafk_status'),
@@ -81,8 +85,6 @@
     getBandwidth: () => invoke('bandwidth_status'),
     applyBandwidth: (on, kbps) => invoke('bandwidth_apply', { on, kbps }),
 
-    readGenHistory: () => invoke('genhistory_read'),
-    writeGenHistory: (list) => invoke('genhistory_write', { list }),
     clearGenHistory: () => invoke('genhistory_clear'),
 
     readFFlags: () => invoke('fflag_read'),
@@ -103,21 +105,12 @@
     // https://tauri.localhost origin gets blocked (Electron's file:// origin was
     // exempt from this, which is why this needs a Rust-side detour).
     // Returns { ok, status, data } to mirror the fetch()+r.json() shape callers used.
+    serverPortraits: portraits => invoke('server_portraits', { portraits }),
     robloxGet: (url) => invoke('roblox_get_json', { url }),
     robloxGetAuth: (url, cookie) => invoke('roblox_get_json_auth', { url, cookie }),
     weaoExploits: () => invoke('weao_get_exploits'),
-    // api.altgen.me sends no Access-Control-Allow-Origin either -- same CORS
-    // gap as robloxGet above. Returns { status, data } (data is the API's own
-    // { success, message/error, data } JSON body).
     followUser: (cookie, username) => invoke('roblox_follow_user', { cookie, username }),
-    altgenGenerate: (apiKey, quantity) => invoke('altgen_generate', { apiKey, quantity }),
 
-    // Auto-update (tauri-plugin-updater). checkForUpdates resolves with the
-    // update object { version, date, body, downloadUrl } or null when the app
-    // is up to date; installUpdate(update) downloads and installs it (the app
-    // relaunches itself on success on Windows).
-    checkForUpdates: () => invoke('plugin:updater|check'),
-    installUpdate: (update) => invoke('plugin:updater|download_and_install', { update }),
   };
 
   // Electron version showed the BrowserWindow only once the page had painted

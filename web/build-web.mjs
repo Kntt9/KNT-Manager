@@ -24,7 +24,7 @@ let html = read(join(SRC, 'index.html'));
 // APIs and the local relay (same origin, so 'self' already covers /proxy).
 html = html.replace(
   /<meta http-equiv="Content-Security-Policy"[^>]*\/>/,
-  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: https://*.rbxcdn.com https://*.roblox.com; connect-src \'self\' https://*.roblox.com https://core.bloxgen.net https://api.altgen.me https://discord.com; object-src \'none\'; base-uri \'self\'; frame-src \'none\'"/>'
+  '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\' https://fonts.googleapis.com; font-src \'self\' https://fonts.gstatic.com; img-src \'self\' data: https://*.rbxcdn.com https://*.roblox.com; connect-src \'self\' https://*.roblox.com https://discord.com; object-src \'none\'; base-uri \'self\'; frame-src \'none\'"/>'
 );
 
 // Swap the Tauri bridge for the browser bridge.
@@ -37,7 +37,7 @@ const banner = `
   <span class="material-icons-round web-banner-ic">public</span>
   <div class="web-banner-text">
     <b>KNT Manager Web</b> — versão de demonstração no navegador: os dados ficam salvos aqui no seu navegador (localStorage) e o launch do Roblox é simulado.
-    As APIs da Roblox (Charts, validação de cookie, Altgen) funcionam 100% com o servidor local: <code>node web/server.mjs</code>
+    As APIs da Roblox (Charts, validação de cookie) funcionam 100% com o servidor local: <code>node web/server.mjs</code>
   </div>
   <button class="web-banner-x" onclick="this.closest('#web-banner').remove()" aria-label="Dismiss">&times;</button>
 </div>

@@ -24,6 +24,7 @@
     ff: 'knt.fflags',
     seeded: 'knt.seeded',
     running: 'knt.running',
+    bg: 'knt.backgroundDataUrl',
   };
 
   function load(key, fb) {
@@ -326,8 +327,8 @@
     openLogin: (creds) => Promise.resolve({
       success: false,
       error: creds && creds.username
-        ? 'The web demo cannot open a prefilled Roblox login window. Use Paste a cookie instead — it works exactly the same.'
-        : 'The web version cannot watch a login window. Use Paste a cookie instead — it works exactly the same.',
+        ? 'The web demo cannot open a prefilled Roblox login window. Use the desktop app.'
+        : 'The web version cannot watch a login window. Use the desktop app.',
     }),
     openSignup: (username, password) => {
       window.open('https://www.roblox.com/account/signupredir?returnUrl=https%3A%2F%2Fwww.roblox.com%2Fhome', '_blank', 'noopener');
@@ -401,6 +402,7 @@
     onRobloxHome: (cb) => on('roblox:home', (id) => cb(id)),
     // Auto layout is real window work on the user's desktop, which a page in a
     // browser cannot do. The flow is simulated so the dialog can be tried.
+    instanceMetrics: async () => null, // No operating system counters in the browser.
     layoutWindows: (on, options) => {
       if (!on) return Promise.resolve({ ok: true, count: 0, simulated: true });
       // A page can't move real windows, so report what would have been moved:
@@ -552,14 +554,41 @@
       if (!autoPassword) { autoPassword = randomPassword(); save(LS.autoPw, autoPassword); }
       return Promise.resolve({ ok: true, password: autoPassword });
     },
+    backgroundPick: async () => {
+      return new Promise((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+        inp.onchange = async () => {
+          const file = inp.files && inp.files[0];
+          if (!file) { resolve({ ok: false, canceled: true }); return; }
+          const reader = new FileReader();
+          reader.onerror = () => resolve({ ok: false, error: 'Could not read the selected image' });
+          reader.onload = () => {
+            const dataUrl = String(reader.result || '');
+            save(LS.bg, dataUrl);
+            resolve({ ok: true, path: 'demo://background', dataUrl });
+          };
+          reader.readAsDataURL(file);
+        };
+        inp.click();
+      });
+    },
+    backgroundRead: async () => {
+      const dataUrl = load(LS.bg, '');
+      if (!dataUrl) return { ok: true, dataUrl: '' };
+      return { ok: true, dataUrl };
+    },
+    backgroundClear: async () => {
+      localStorage.removeItem(LS.bg);
+      return { ok: true };
+    },
 
     // ── status helpers ────────────────────────────────────────────────────
     multiInstanceStatus: () => Promise.resolve({ enabled: settings.multiInstance !== false }),
     antiAfkStatus: () => Promise.resolve({ enabled: !!settings.antiAfk, active: runningIds.size }),
 
     // ── generator history ─────────────────────────────────────────────────
-    readGenHistory: () => Promise.resolve(clone(genHistory)),
-    writeGenHistory: (list) => { genHistory = clone(list || []); save(LS.gen, genHistory); return Promise.resolve({ ok: true }); },
     clearGenHistory: () => { genHistory = []; save(LS.gen, genHistory); return Promise.resolve({ ok: true }); },
 
     // ── simulated Fast Flags / FPS cap ────────────────────────────────────
@@ -569,7 +598,7 @@
     writeFpsCap: (cap) => { settings.fpsCap = parseInt(cap, 10) || 60; save(LS.settings, settings); return Promise.resolve({ ok: true }); },
 
     // ── version info ──────────────────────────────────────────────────────
-    getAppVersion: () => Promise.resolve('2.0.0-web'),
+    getAppVersion: () => Promise.resolve('3.0.0-web'),
     getRobloxVersion: async (channel) => {
       try {
         const r = await fetch('/api/roblox-version', { signal: AbortSignal.timeout(5000) });
@@ -578,6 +607,8 @@
       return 'web';
     },
     getGameName: async (placeIdOrTarget, cookie) => {
+      // The browser relay can look up public place IDs only.
+      if (/\/share\/?(?:[?#]|$)/i.test(String(placeIdOrTarget))) return '';
       try {
         const r = await fetch('/api/game-name?target=' + encodeURIComponent(String(placeIdOrTarget || '')), { signal: AbortSignal.timeout(8000) });
         if (r.ok) { const j = await r.json(); if (j && j.name) return j.name; }
@@ -586,6 +617,7 @@
     },
 
     // ── CORS-shielded Roblox APIs ─────────────────────────────────────────
+    serverPortraits: async () => [],
     robloxGet: async (url) => {
       // 1) same-origin relay (web/server.mjs)
       try {
@@ -636,21 +668,8 @@
       } catch {}
       return { ok: false, error: 'Follow-user needs the local relay — run `node web/server.mjs`.' };
     },
-    altgenGenerate: async (apiKey, quantity) => {
-      try {
-        const r = await fetch('/api/altgen', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ apiKey, quantity }),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (r.ok) { const j = await r.json(); return j; }
-      } catch {}
-      return { status: 0, data: { success: false, error: { message: 'Altgen requires the local relay — run `node web/server.mjs`.' } } };
-    },
 
     // ── auto-update: desktop only (stubs — the web build has no installer) ──
-    checkForUpdates: () => Promise.resolve(null),
-    installUpdate: () => Promise.resolve(),
 
     // ── external links ────────────────────────────────────────────────────
     openExternal: (url) => { window.open(url, '_blank', 'noopener'); return Promise.resolve(); },

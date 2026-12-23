@@ -64,7 +64,6 @@ function setLanguage(lang, persist) {
   if (typeof renderCategories === 'function') renderCategories();
   if (typeof renderTrash === 'function') renderTrash();
   if (typeof renderTrackingAccounts === 'function') renderTrackingAccounts();
-  if (typeof genRenderHistory === 'function') genRenderHistory();
   if (typeof renderLogs === 'function') renderLogs();
   // Settings labels rendered dynamically from t() (language, auto-backup
   // frequency/keep, channel) are not [data-i18n] nodes -- re-run the UI sync
@@ -180,6 +179,7 @@ function pushStatusHistory(id, to, from) {
   _statusHistory.push({ ts: Date.now(), id, name: _histAcctName(id), from: from || '', to });
   if (_statusHistory.length > MAX_HIST) _statusHistory = _statusHistory.slice(-MAX_HIST);
   _saveStatusHistory();
+  window.dispatchEvent(new Event('knt:history'));
   if (document.getElementById('page-history')?.classList.contains('active')) renderHistory();
 }
 const _HIST_META = {
@@ -209,6 +209,7 @@ function clearHistory() {
   confirmAction(t('hist.clearConfirm'), () => {
     _statusHistory = [];
     _saveStatusHistory();
+    window.dispatchEvent(new Event('knt:history'));
     renderHistory();
   });
 }
@@ -244,6 +245,9 @@ let settings = {};
 
 let _encMode = null;
 function showEncModal(mode) {
+  const saved = _lsGet('mr-lang');
+  _lang = LANG_META[saved] ? saved : (navigator.language.startsWith('pt') ? 'pt' : 'en');
+  applyI18n();
   _encMode = mode;
   const title = document.getElementById('enc-title');
   const desc = document.getElementById('enc-desc');
@@ -252,7 +256,7 @@ function showEncModal(mode) {
   const err = document.getElementById('enc-err');
   const inp = document.getElementById('enc-input');
   if (err) { err.textContent = ''; err.classList.remove('show'); }
-  if (inp) inp.value = '';
+  if (inp) { inp.value = ''; inp.type = 'password'; document.getElementById('enc-vis-icon').textContent = 'visibility'; }
   _encSetBtnState('normal');
   if (mode === 'setup') {
     title.textContent = t('enc.titleSetup');
@@ -465,7 +469,7 @@ async function continueInit() {
   categories = Array.isArray(settings.categories) ? settings.categories : [];
   categories.forEach(c => { if (!c.color) c.color = catColor(c.id); }); // backfill color for categories saved before colors existed
   // Restore interface language (persisted setting, with localStorage fallback).
-  let lang0 = 'en';
+  let lang0 = _lang;
   if (settings.language && LANG_META[settings.language]) lang0 = settings.language;
   else { try { const ls = localStorage.getItem('mr-lang'); if (ls && LANG_META[ls]) lang0 = ls; } catch {} }
   _lang = lang0;
@@ -484,7 +488,6 @@ async function continueInit() {
   // put the toolbar back to the saved view + filter
   document.getElementById('vt-grid').classList.toggle('active', _acctView === 'grid');
   document.getElementById('vt-list').classList.toggle('active', _acctView === 'list');
-  document.getElementById('vt-compact').classList.toggle('active', _acctView === 'compact');
   document.querySelectorAll('#filter-menu button').forEach(b => b.classList.toggle('active', b.dataset.f === _acctFilter));
   document.getElementById('filter-btn').classList.toggle('on', _acctFilter !== 'all');
   renderPackages();
@@ -493,7 +496,6 @@ async function continueInit() {
   positionNavSlider(); // covers landing on the default page without a goTo() call
   detectRobloxVersion();
   showAppVersion();
-  checkForUpdates(false); // background check; modal appears only if a newer version is hosted
   startStatusPoll();
   if (settings.autoTrim) startAutoTrimLoop();
   startTrackingLoop();
@@ -502,8 +504,6 @@ async function continueInit() {
   if (settings.autoBackup) { settings.autoBackup.enabled = false; }
   renderBackupHistory();
   logEntry('info', 'system', 'KNT Manager started', { version: 'v1', accounts: accounts.length, platform: navigator.platform });
-  try { genKeysInit(); } catch {}
-  genOnKeyInput();
   try {
     const saved = localStorage.getItem('mr_manual_creds');
     if (saved) {
@@ -511,12 +511,7 @@ async function continueInit() {
       if (parsed && parsed.username && parsed.password) { _manualCreds = parsed; manRenderCreds(); }
     }
   } catch {}
-  try {
-    const t = GEN_TYPES.find(x => x.value === localStorage.getItem('bloxgen_type'));
-    if (t) genSetType(t.value, t.label, t.desc);
-  } catch {}
   try { const afkStat = await api.antiAfkStatus(); if (afkStat && afkStat.enabled) logEntry('info', 'afk', `Anti-AFK is enabled on startup (active: ${afkStat.active})`, { enabled: afkStat.enabled, active: afkStat.active }); } catch {}
-  try { _genHistory = (await api.readGenHistory()) || []; genRenderHistory(); } catch {}
 
   // Forward main-process log events into the renderer log
   api.onLogEntry(data => logEntry(data.level, data.category, data.message, data.meta));
@@ -1212,7 +1207,7 @@ const THEME_META = {
   forest: { accent:'#4ade80', bg:'#0a1410', surface:'#13251c', isDark:true, tex:'triangles' },
   amber: { accent:'#f59e0b', bg:'#161106', surface:'#271e0d', isDark:true, tex:'rays' },
   rose: { accent:'#fb7185', bg:'#170b11', surface:'#29131f', isDark:true, tex:'dots' },
-  graphite: { accent:'#8b6cf0', bg:'#101419', surface:'#171d24', isDark:true, tex:'' },
+  graphite: { accent:'#7bceff', bg:'#0b1019', surface:'#151e2d', isDark:true, tex:'' },
 };
 function _themeCardMiniHtml(accent, bg, surface, isDark, tex) {
   const text = isDark ? '#f0f0f5' : '#0e0e1a';
@@ -1282,7 +1277,7 @@ function setThemeCat(cat) {
 
 // ── Theme init ────────────────────────────────────────────────────────────
 function openDiscord() {
-  api.openExternal('https://discord.gg/6eNAcGKmpC');
+  api.openExternal('https://discord.gg/t5xCeydZPN');
 }
 (function() {
   _loadCustomThemes();
@@ -1297,143 +1292,6 @@ function openDiscord() {
   _startAutoTheme();
   document.body.classList.toggle('high-contrast', _highContrast());
 })();
-
-// ── API key profiles + per-key cooldown ────────────────────────────────────
-// Multiple BloxGen/Altgen keys can be saved (e.g. 4 free BloxGen accounts to
-// rotate around the 30-minute cooldown). Profiles live in localStorage; the
-// old single-key value is migrated into "Conta 1" on first run.
-const FREE_ALT_CD_MS = 30 * 60 * 1000;
-let _genKeys = [];
-let _genKeysReady = false;
-
-function _genUid() { return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
-function genKeysLoad() { try { const raw = localStorage.getItem('bloxgen_keys'); const arr = raw ? JSON.parse(raw) : null; if (Array.isArray(arr)) return arr.filter(k => k && typeof k.key === 'string'); } catch {} return null; }
-function genKeysSave() { try { localStorage.setItem('bloxgen_keys', JSON.stringify(_genKeys)); } catch {} }
-function genActiveId() { try { return localStorage.getItem('bloxgen_active') || null; } catch { return null; } }
-function genSetActiveId(id) { try { localStorage.setItem('bloxgen_active', id); } catch {} }
-function genActiveKey() { let k = _genKeys.find(x => x.id === genActiveId()); if (!k && _genKeys.length) k = _genKeys[0]; return k || null; }
-function genMask(key) { const s = (key || '').trim(); if (s.length <= 4) return s ? '····' : '—'; return '···' + s.slice(-4); }
-
-function genKeysInit() {
-  if (_genKeysReady) return;
-  _genKeysReady = true;
-  const stored = genKeysLoad();
-  if (stored && stored.length) { _genKeys = stored; }
-  else {
-    let old = '';
-    try { old = localStorage.getItem('bloxgen_apikey') || ''; } catch {}
-    _genKeys = [{ id: _genUid(), label: 'Conta 1', key: old }];
-    genKeysSave();
-    if (old) { try { localStorage.removeItem('bloxgen_apikey'); } catch {} }
-  }
-  if (!genActiveId() || !_genKeys.some(k => k.id === genActiveId())) genSetActiveId(_genKeys[0].id);
-  genRenderKeySelect();
-  const inp = document.getElementById('gen-apikey');
-  const act = genActiveKey();
-  if (inp && act && !inp.value) inp.value = act.key || '';
-  genOnKeyInput();
-  genKeysTick();
-  // Immediate stock readout for the active key (genOnKeyInput only schedules
-  // a debounced one for typing, so cancel it and fetch now).
-  try { clearTimeout(window._genStockT); } catch {}
-  genRefreshStock();
-  try { if (!window._genCdTimer) window._genCdTimer = setInterval(genKeysTick, 1000); } catch {}
-}
-
-function genRenderKeySelect() {
-  const sel = document.getElementById('gen-key-select');
-  if (!sel) return;
-  const aid = genActiveId();
-  sel.innerHTML = '';
-  _genKeys.forEach(k => {
-    const o = document.createElement('option');
-    o.value = k.id;
-    o.textContent = (k.label || 'Conta') + ' (' + genMask(k.key) + ')';
-    if (k.id === aid) o.selected = true;
-    sel.appendChild(o);
-  });
-}
-
-function genSelectKey(id) {
-  if (_genWatch && id !== _genWatch.keyId) genStopWatch(false);
-  genSetActiveId(id);
-  const k = genActiveKey();
-  const inp = document.getElementById('gen-apikey');
-  if (inp) inp.value = (k && k.key) || '';
-  genOnKeyInput();
-  genRefreshStock();
-}
-
-function genAddKey() {
-  const k = { id: _genUid(), label: 'Conta ' + (_genKeys.length + 1), key: '' };
-  _genKeys.push(k); genKeysSave(); genSetActiveId(k.id);
-  genRenderKeySelect();
-  const inp = document.getElementById('gen-apikey');
-  if (inp) { inp.value = ''; inp.focus(); }
-  genOnKeyInput();
-}
-async function genRenameKey() {
-  const k = genActiveKey(); if (!k) return;
-  const name = await KntUi.requestText({title:t('gen.keyName'), value:k.label || ''});
-  if (name === null) return;
-  if (name.trim()) k.label = name.trim();
-  genKeysSave(); genRenderKeySelect(); genKeysTick();
-}
-function genRemoveKey() {
-  const k = genActiveKey(); if (!k) return;
-  _genKeys = _genKeys.filter(x => x.id !== k.id);
-  if (!_genKeys.length) _genKeys = [{ id: _genUid(), label: 'Conta 1', key: '' }];
-  genKeysSave(); genSetActiveId(_genKeys[0].id);
-  genRenderKeySelect();
-  const inp = document.getElementById('gen-apikey');
-  if (inp) inp.value = genActiveKey().key || '';
-  genOnKeyInput();
-}
-
-// Cooldown deadlines per profile id (persisted so they survive restarts).
-function genCdMap() { try { return JSON.parse(localStorage.getItem('bloxgen_cooldowns') || '{}') || {}; } catch { return {}; } }
-function genCdGet(id) { const m = genCdMap(); return m[id] || 0; }
-function genCdSet(id, deadline) { try { const m = genCdMap(); m[id] = deadline; localStorage.setItem('bloxgen_cooldowns', JSON.stringify(m)); } catch {} }
-function genCdLeft(id) { return Math.max(0, genCdGet(id) - Date.now()); }
-function genFmtMs(ms) {
-  const s = Math.ceil(ms / 1000);
-  if (s < 60) return s + 's';
-  const m = Math.floor(s / 60), r = s % 60;
-  if (m < 60) return m + 'm ' + String(r).padStart(2, '0') + 's';
-  return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm';
-}
-// Live countdown under the active key: selecting a key that was used minutes
-// ago immediately shows exactly how long is left.
-function genKeysTick() {
-  const lbl = document.getElementById('gen-cooldown-label');
-  if (!lbl) return;
-  const k = genActiveKey();
-  if (!k || !(k.key || '').trim()) { lbl.textContent = ''; return; }
-  const left = genCdLeft(k.id);
-  lbl.textContent = left > 0
-    ? t('gen.keyInCooldown', { label: k.label, t: genFmtMs(left) })
-    : t('gen.keyReady', { label: k.label });
-  // Watch armed: refresh its elapsed timer on the same 1s tick.
-  if (typeof _genWatch !== 'undefined' && _genWatch) genWatchUi();
-}
-(function() {
-  const boot = () => { try { genKeysInit(); } catch {} };
-  if (document.readyState === 'complete' || document.readyState === 'interactive') boot();
-  else document.addEventListener('DOMContentLoaded', boot);
-})();
-document.addEventListener('DOMContentLoaded', () => {
-  const el = document.getElementById('gen-apikey');
-  if (el) el.addEventListener('input', () => {
-    try {
-      if (_genKeys.length) {
-        const k = genActiveKey();
-        if (k) { k.key = el.value; genKeysSave(); }
-      } else {
-        localStorage.setItem('bloxgen_apikey', el.value);
-      }
-    } catch {}
-  });
-});
 
 
 async function detectRobloxVersion() {
@@ -1548,7 +1406,7 @@ function applySettings() {
   paintLayoutBtn();
 }
 
-let _acctQuery = '', _acctFilter = (() => { try { const f = localStorage.getItem('mr-acct-filter'); return (f && f !== 'running' && f !== 'idle') ? f : 'all'; } catch { return 'all'; } })(), _acctView = (() => { try { const v = localStorage.getItem('mr-workspace-view'); return ['grid','list','compact'].includes(v) ? v : 'list'; } catch { return 'list'; } })();
+let _acctQuery = '', _acctFilter = (() => { try { const f = localStorage.getItem('mr-acct-filter'); return (f && f !== 'running' && f !== 'idle') ? f : 'all'; } catch { return 'all'; } })(), _acctView = (() => { try { const v = localStorage.getItem('mr-workspace-view'); return v === 'list' ? v : 'grid'; } catch { return 'grid'; } })();
 // Active category filter: '' = any, 'nocat' = uncategorized, else a category id.
 let _acctCategory = '';
 
@@ -1625,11 +1483,11 @@ function setAcctFilter(f) {
   render();
 }
 function setAcctView(v) {
+  v = v === 'list' ? 'list' : 'grid';
   _acctView = v;
   try { localStorage.setItem('mr-workspace-view', v); } catch {}
   document.getElementById('vt-grid').classList.toggle('active', v === 'grid');
   document.getElementById('vt-list').classList.toggle('active', v === 'list');
-  document.getElementById('vt-compact').classList.toggle('active', v === 'compact');
   render();
 }
 document.addEventListener('click', e => {
@@ -2469,7 +2327,7 @@ function goTo(p) {
   document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
   document.getElementById('page-' + p).classList.add('active');
   document.getElementById('nav-' + p).classList.add('active');
-  if (['dashboard','generator','tracking','exploits','credits'].includes(p)) document.getElementById('nav-tools')?.classList.add('active');
+  if (['generator','tracking','exploits','credits'].includes(p)) document.getElementById('nav-tools')?.classList.add('active');
   positionNavSlider();
   if (p === 'settings') {
     document.getElementById('stat-count').textContent = accounts.length;
@@ -2480,15 +2338,8 @@ function goTo(p) {
   }
   if (p === 'logs') renderLogs();
   if (p === 'history') renderHistory();
-  if (p === 'charts') {
-    if (typeof chartTab !== 'undefined' && chartTab === 'private') {
-      renderPrivateServers();
-      positionTabSlider(document.getElementById('ctab-private')?.closest('.tab-bar'));
-    } else {
-      if (!chartsLoaded) loadCharts();
-      positionTabSlider(document.getElementById('ctab-popular')?.closest('.tab-bar'));
-    }
-  }
+  if (p === 'charts') Hub.browse(chartTab);
+  else if (typeof Hub !== 'undefined') Hub.leave();
   if (p === 'packages') renderPackages();
   if (p === 'mixer') mixInit();
   if (p === 'tracking') renderTrackingPage();
@@ -2629,7 +2480,6 @@ function showCardMenu(id, x, y) {
     <div class="ctx-sep"></div>
     <button class="ctx-item" onclick="ctxCopyId('${id}')"><span class="material-icons-round">tag</span>${esc(t('layout.copyId'))}</button>
     <button class="ctx-item" onclick="ctxCopyUser('${id}')"><span class="material-icons-round">person</span>${esc(t('layout.copyUsername'))}</button>
-    <button class="ctx-item" onclick="ctxCopyCookie('${id}')"><span class="material-icons-round">cookie</span>${esc(t('layout.copyCookie'))}</button>
     <button class="ctx-item" onclick="ctxCopyPassword('${id}')"><span class="material-icons-round">lock</span>${esc(t('layout.copyPassword'))}</button>
     <button class="ctx-item" onclick="ctxCopyCombo('${id}')"><span class="material-icons-round">content_copy</span>${esc(t('layout.copyCombo'))}</button>
     <button class="ctx-item" onclick="ctxOpenBrowser('${id}')"><span class="material-icons-round">open_in_browser</span>${esc(t('layout.openBrowser'))}</button>
@@ -2754,13 +2604,6 @@ function _copySecretWithClear(text, okKey, vars) {
     } catch {}
   }, 30000);
 }
-function ctxCopyCookie(id) {
-  const a = accounts.find(x => x.id === id);
-  if (!a?.cookie) { closeCardMenu(); toast(t('acct.noCookie'), 'err'); return; }
-  const label = a.nickname || a.username || 'account';
-  closeCardMenu();
-  confirmAction(t('acct.copyCookieConfirm', { name: label }), () => _copySecretWithClear(a.cookie, 'acct.copyCookie'), { confirmLabel: t('common.copy'), danger: false });
-}
 function ctxCopyPassword(id) {
   const a = accounts.find(x => x.id === id);
   if (!a?.password) { closeCardMenu(); toast(t('acct.noPassword'), 'err'); return; }
@@ -2798,11 +2641,11 @@ function refreshPkgAvatarStatus() {
     if (!card) return;
     const st = pkgState(p);
     const btn = card.querySelector('.pkg-kill-btn');
-    if (btn && btn.dataset.busy !== '1') btn.disabled = !st.running;
+    if (btn && btn.dataset.busy !== '1') btn.disabled = !st.running || _pkgLaunchJobs.has(p.id);
     const relBtn = card.querySelector('.pkg-relaunch-btn');
-    if (relBtn && relBtn.dataset.busy !== '1') relBtn.disabled = !st.downed;
+    if (relBtn && relBtn.dataset.busy !== '1') relBtn.disabled = !st.downed || _pkgLaunchJobs.has(p.id);
     const trimBtn = card.querySelector('.pkg-trim-btn');
-    if (trimBtn) trimBtn.disabled = !st.running;
+    if (trimBtn) trimBtn.disabled = !st.running || _pkgLaunchJobs.has(p.id);
     const pct = st.total ? Math.round((st.running + st.home) / st.total * 100) : 0;
     const fill = card.querySelector('.pkg-progress-fill');
     if (fill) fill.style.width = pct + '%';
@@ -2826,6 +2669,8 @@ function refreshPkgAvatarStatus() {
       const lbl = _homeIds.has(id) ? t('accounts.home') : (_launchedIds.has(id) ? t('accounts.launched') : (_cookieStatus[id] === 'blocked' ? t('ui.blocked') : (_cookieStatus[id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched'))));
       const stEl = row.querySelector('.pkg-member-st');
       if (stEl) stEl.textContent = lbl;
+      const start=row.querySelector('[data-do=start]');
+      if(start)start.disabled=_pkgLaunchJobs.has(p.id)||_launchedIds.has(id)||_homeIds.has(id);
     });
   });
 }
@@ -2979,7 +2824,7 @@ function refreshAccountStatuses() {
   document.querySelectorAll('#account-group-panel [data-group-action]').forEach(button => {
     const action = button.dataset.groupAction;
     if (['start','distribute','edit','game'].includes(action)) {
-      button.disabled = busy || (['start','distribute'].includes(action) && !hasMembers) || (action === 'distribute' && !_pkgPublicPlace(group?.link));
+      button.disabled = busy || (['start','distribute'].includes(action) && !hasMembers) || (action === 'distribute' && (!_pkgPublicPlace(group?.link) || (group?.serverMode || 'same') !== 'same'));
     }
   });
 }
@@ -3017,7 +2862,7 @@ function cardHtml(a, i) {
         ${_catTagHtml(a)}
       </div>
       <span class="card-state" data-state="${accountUiState(a).state}">${esc(accountUiState(a).label)}</span>
-      <div class="card-game ${a.gameTarget ? 'visible' : ''}" id="gt-${a.id}" title="${esc(a.gameTarget || '')}">${a.gameTarget ? esc(truncate(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget), 36)) : esc(t('accounts.noTarget') === 'accounts.noTarget' ? '—' : t('accounts.noTarget'))}</div>
+      <div class="card-game ${a.gameTarget ? 'visible' : ''}" id="gt-${a.id}" title="${esc(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget))}">${a.gameTarget ? esc(truncate(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget), 36)) : esc(t('accounts.noTarget') === 'accounts.noTarget' ? '—' : t('accounts.noTarget'))}</div>
       <div class="card-row">
         <button class="btn btn-edit btn-game-target" onclick="openGamePicker(['${a.id}'])" title="${esc(t('batch.setGame'))}" aria-label="${esc(t('batch.setGame'))}"><span class="material-icons-round">videogame_asset</span></button>
         <button class="btn btn-launch" onclick="openLaunch('${a.id}')" title="${esc(t('launch.start'))}" aria-label="${esc(t('launch.start'))}">
@@ -3051,14 +2896,13 @@ function render() {
   empty.style.display = 'none';
   const list = visibleAccounts();
   grid.classList.toggle('list-view', _acctView === 'list');
-  grid.classList.toggle('compact-view', _acctView === 'compact');
   if (!list.length) {
     grid.classList.remove('list-view');
     grid.classList.remove('has-folders');
     grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--t3);font-size:12.5px;padding:40px 0">' + esc(t('accounts.noMatch')) + '</div>';
     return;
   }
-  const viewCls = _acctView === 'list' ? ' list-view' : _acctView === 'compact' ? ' compact-view' : '';
+  const viewCls = _acctView === 'list' ? ' list-view' : '';
   const groups = groupAccountsByFolder(list);
   const addTile = `<div class="card-add" onclick="openLogin()"><span class="material-icons-round card-add-icon">add</span><span class="card-add-label">${esc(t('accounts.addAccount'))}</span></div>`;
   // Folder mode when there is anything to group by: several groups, or a
@@ -3495,14 +3339,21 @@ let _gameNamePersist = {}; // target -> resolved name, persisted to localStorage
 try { _gameNamePersist = JSON.parse(localStorage.getItem('mr-gamenames') || '{}'); } catch { _gameNamePersist = {}; }
 function _saveGameNames() { try { localStorage.setItem('mr-gamenames', JSON.stringify(_gameNamePersist)); } catch {} }
 
+const _gameLookup = new Map();
+const _gameLookupRetry = new Map();
+
+function isServerInvite(target) {
+  return /^(?:https?:\/\/)?(?:www\.)?roblox\.com\/share\/?(?:[?#]|$)/i.test(target.trim());
+}
+
 function extractTargetLabel(target) {
   if (!target) return '';
-  const t = target.trim();
-  if (/^\d+$/.test(t)) return t;
+  const raw = target.trim();
+  if (/^\d+$/.test(raw)) return raw;
+  if (isServerInvite(raw)) return t('accounts.privateServer');
   try {
-    const u = new URL(t.startsWith('http') ? t : 'https://' + t);
+    const u = new URL(raw.startsWith('http') ? raw : 'https://' + raw);
     const parts = u.pathname.split('/').filter(Boolean);
-    // extract linkCode or share code for private servers
     const name = (parts[2] || parts[1] || '').replace(/-/g, ' ').trim();
     return name || u.hostname;
   } catch { return truncate(target, 22); }
@@ -3510,49 +3361,55 @@ function extractTargetLabel(target) {
 
 async function fetchGameName(accountId, target) {
   if (!target) return;
-  const t = target.trim();
-  // Persistent cache hit: skip the network entirely.
-  if (_gameNamePersist[t]) {
-    _gameNameCache[accountId] = _gameNamePersist[t];
-    updateGameLabel(accountId);
-    return;
-  }
-  // Find the account to get its cookie for authenticated requests
-  const acct = accounts.find(a => a.id === accountId);
-  const cookie = acct ? acct.cookie : null;
-  let placeId = null;
-  if (/^\d+$/.test(t)) {
-    placeId = t;
-  } else {
+  const raw = target.trim();
+  const account = accounts.find(a => a.id === accountId);
+  if (!account || account.gameTarget?.trim() !== raw) return;
+  const invite = isServerInvite(raw);
+  let placeId = /^\d+$/.test(raw) ? raw : '';
+  if (!placeId) {
     try {
-      const u = new URL(t.startsWith('http') ? t : 'https://' + t);
-      const parts = u.pathname.split('/').filter(Boolean);
-      // /games/<placeId>/... or /games/<placeId>
-      if (parts[0] === 'games' && parts[1] && /^\d+$/.test(parts[1])) placeId = parts[1];
-      if (!placeId) placeId = u.searchParams.get('placeId');
-      // PlaceLauncher URLs: ?placeId=...
-      if (!placeId) { const m = t.match(/[?&]placeId=(\d+)/); if (m) placeId = m[1]; }
+      const u = new URL(raw.startsWith('http') ? raw : 'https://' + raw);
+      placeId = u.pathname.match(/^\/games\/(\d+)(?:\/|$)/)?.[1] || u.searchParams.get('placeId') || '';
     } catch {}
   }
-  if (!cookie) {
-    _gameNameCache[accountId] = extractTargetLabel(target);
+  // Only public place IDs belong in persistent metadata, never invitation URLs.
+  const key = /^\d+$/.test(placeId) ? placeId : '';
+  const cached = key && _gameNamePersist[key];
+  if (cached) {
+    _gameNameCache[accountId] = cached;
     updateGameLabel(accountId);
     return;
   }
-  // Fetch via main process (authenticated with cookie)
-  const name = await api.getGameName(placeId || t, cookie);
-  _gameNameCache[accountId] = name || extractTargetLabel(target);
-  // Persist only genuine resolved names (not the raw fallback label).
-  if (name) { _gameNamePersist[t] = name; _saveGameNames(); }
+  if (!account.cookie) return;
+  const retry = _gameLookupRetry.get(accountId);
+  if (retry?.target === raw && retry.after > Date.now()) return;
+  if (_gameLookup.get(accountId) === raw) return;
+  _gameLookup.set(accountId,raw);
+  let name;
+  try {
+    name = await api.getGameName(key || raw,account.cookie);
+  } catch {
+    // Keep the local label when metadata is unavailable.
+  } finally {
+    if (_gameLookup.get(accountId) === raw) _gameLookup.delete(accountId);
+  }
+  if (accounts.find(a=>a.id===accountId)?.gameTarget?.trim() !== raw) return;
+  if (!name || (invite && /^(?:www\.)?roblox\.com$/i.test(name))) {
+    _gameLookupRetry.set(accountId,{target:raw,after:Date.now()+60000});
+    return;
+  }
+  _gameLookupRetry.delete(accountId);
+  _gameNameCache[accountId] = name;
+  if (key) { _gameNamePersist[key] = name; _saveGameNames(); }
   updateGameLabel(accountId);
 }
 
 function updateGameLabel(accountId) {
   const el = document.getElementById('gt-' + accountId);
-  if (!el) return;
-  const a = accounts.find(x => x.id === accountId);
-  if (!a || !a.gameTarget) return;
-  el.textContent = truncate(_gameNameCache[accountId] || extractTargetLabel(a.gameTarget), 22);
+  const name = _gameNameCache[accountId];
+  if (!el || !name) return;
+  el.textContent = truncate(name, 36);
+  el.title = name;
 }
 
 function truncate(s, n) { return s.length > n ? s.slice(0, n) + '\u2026' : s; }
@@ -3814,7 +3671,7 @@ let _loginTab = 'password';
 
 function loginTab(name) {
   _loginTab = name;
-  ['password', 'browser', 'cookie', 'waiting'].forEach(p => {
+  ['password', 'browser', 'waiting'].forEach(p => {
     const el = document.getElementById('login-panel-' + p);
     if (el) el.style.display = p === name ? '' : 'none';
   });
@@ -3823,15 +3680,12 @@ function loginTab(name) {
   });
   const tabs = document.getElementById('login-tabs');
   if (tabs) tabs.style.display = name === 'waiting' ? 'none' : '';
-  const addBtn = document.getElementById('btn-cookie-add');
-  if (addBtn) addBtn.style.display = name === 'cookie' ? '' : 'none';
   const actions = document.querySelector('#m-login .modal-actions');
-  if (actions) actions.classList.toggle('single', name !== 'cookie');
+  if (actions) actions.classList.toggle('single', true);
   setStatus('login-status', 'hidden', '');
 }
 
 function openLogin() {
-  document.getElementById('cookie-input').value = '';
   const userEl = document.getElementById('login-user-input');
   const passEl = document.getElementById('login-pass-input');
   const vis = document.getElementById('login-pass-vis');
@@ -3894,31 +3748,6 @@ async function startBrowserLogin() {
   await finishLogin(res, { askPassword: !creds });
 }
 
-async function addByCookie() {
-  let cookie = document.getElementById('cookie-input').value.trim();
-  if (!cookie) return;
-  // Strip any prefix the user may have accidentally included
-  if (cookie.startsWith('.ROBLOSECURITY=')) cookie = cookie.slice('.ROBLOSECURITY='.length);
-  if (cookie.startsWith('ROBLOSECURITY=')) cookie = cookie.slice('ROBLOSECURITY='.length);
-  // Remove any surrounding quotes
-  cookie = cookie.replace(/^["']|["']$/g, '').trim();
-  if (!cookie || cookie.length < 100) {
-    setStatus('login-status', 'err', '<span class="material-icons-round">error_outline</span>' + esc(t('login.cookieShort')));
-    return;
-  }
-  const btn = document.getElementById('btn-cookie-add');
-  btn.disabled = true;
-  btn.innerHTML = '<div class="spin"></div>' + esc(t('login.verifyCookie'));
-  setStatus('login-status', 'load', '<div class="spin"></div>' + esc(t('login.verifyCookie')));
-  const res = await api.validateCookie(cookie);
-  btn.disabled = false;
-  btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">check</span>' + esc(t('login.addAccount'));
-  if (!res.ok) {
-    setStatus('login-status', 'err', '<span class="material-icons-round">error_outline</span>' + esc(res.reason || t('login.err')));
-    return;
-  }
-  await finishLogin({ success: true, cookie, username: res.username, userId: res.userId }, { askPassword: true });
-}
 
 function cancelLogin() {
   const passEl = document.getElementById('login-pass-input');
@@ -3975,6 +3804,7 @@ function openEdit(id) {
   // Reset follow field/status -- it's a lookup tool, not a saved value.
   document.getElementById('in-follow').value = '';
   followSetStatus(t('edit.followHint'), '');
+  Hub.savedSelect(document.getElementById('in-target'));
   openModal('m-edit');
   setTimeout(() => document.getElementById('in-nickname').focus(), 220);
 }
@@ -4112,9 +3942,7 @@ async function removeAcc(id) {
 }
 async function clearAll() {
   if (!accounts.length) return;
-  const genCount = _genHistory.length;
   const msg = 'Remove all ' + accounts.length + ' account' + (accounts.length === 1 ? '' : 's')
-    + (genCount ? ' and ' + genCount + ' generated account' + (genCount === 1 ? '' : 's') + ' from the generator history' : '')
     + '? This cannot be undone.';
   confirmAction(msg, async () => {
     // "Clear all accounts" keeps its hard-delete meaning (it's the full wipe
@@ -4130,12 +3958,7 @@ async function clearAll() {
     // The generator history holds usernames, passwords and cookies of its own,
     // so "remove all saved accounts and sign-in data" has to take it too --
     // otherwise the most sensitive records survive the wipe.
-    if (genCount) {
-      _genHistory = [];
-      _lastGenData = null;
-      genRenderHistory();
       try { await api.clearGenHistory(); } catch {}
-    }
     toast(t('acct.allCleared'), 'err');
   });
 }
@@ -4300,6 +4123,7 @@ function openCategories() {
 function renderCategories() {
   const list = document.getElementById('cat-list');
   if (!list) return;
+  document.getElementById('cat-palette').replaceChildren(categoryPalette());
   if (!categories.length) {
     list.innerHTML = '<div class="trash-empty"><span class="material-icons-round">label</span>' + esc(t('cat.none')) + '</div>';
     return;
@@ -4307,7 +4131,7 @@ function renderCategories() {
   list.innerHTML = categories.map(c => {
     const n = accounts.filter(a => a.categoryId === c.id).length;
     return `<div class="trash-row" id="cat-row-${c.id}">
-      <input type="color" class="cat-dot" data-i18n-title="cat.colorTip" title="Click to change color" value="${_hexOrFallback(c.color || catColor(c.id))}" onchange="catSetColor('${c.id}', this.value)"/>
+      <button class="cat-paint" style="--paint:${_hexOrFallback(c.color || catColor(c.id))}" title="${esc(t('cat.colorTip'))}"><span class="material-icons-round">palette</span>${esc(t('cat.color'))}</button>
       <span class="trash-info">
         <span class="trash-name cat-name">${esc(c.name)}</span>
         <span class="trash-meta">${esc(t('cat.accountCount', { n: n, s: n !== 1 ? 's' : '' }))}</span>
@@ -4316,7 +4140,57 @@ function renderCategories() {
       <button class="btn btn-del" onclick="catDelete('${c.id}')" title="${esc(t('cat.delete'))}"><span class="material-icons-round" style="font-size:15px">delete_outline</span></button>
     </div>`;
   }).join('');
+  list.querySelectorAll('.cat-paint').forEach((button,i) => {
+    const category = categories[i];
+    button.onclick = () => {
+      const row = button.closest('.trash-row');
+      const open = row.nextElementSibling?.classList.contains('paint-strip');
+      list.querySelector('.paint-strip')?.remove();
+      if (!open) {
+        const strip = categoryPalette(category);
+        row.after(strip);
+        strip.scrollIntoView({block:'nearest'});
+      }
+    };
+  });
   renderDashboard();
+}
+
+function categoryPalette(category) {
+  const colors = ['#8870f5','#487ff5','#19bade','#24cb99','#6aca50','#f8bd43','#fe7952','#f44668','#db67cc'];
+  const strip = document.createElement('div');
+  strip.className = 'paint-strip';
+  const code = document.createElement('input');
+  code.className = 'sr-input';
+  code.required = true;
+  code.pattern = '#[0-9a-fA-F]{6}';
+  code.maxLength = 7;
+  code.title = t('cat.hex');
+  code.setAttribute('aria-label',code.title);
+  const paint = value => {
+    strip.style.setProperty('--paint', _hexOrFallback(value));
+    strip.querySelectorAll('.swatch').forEach(b => b.setAttribute('aria-pressed',String(b.title === value.toLowerCase())));
+  };
+  for (const color of colors) {
+    const b = document.createElement('button');
+    b.title = color;
+    b.setAttribute('aria-label', t('cat.color')+' '+color);
+    b.className = 'swatch';
+    b.style.background = color;
+    b.onclick = () => paint(code.value = color);
+    strip.append(b);
+  }
+  strip.append(code);
+  code.oninput = () => paint(code.value);
+  paint(code.value = category ? _hexOrFallback(category.color || catColor(category.id)) : colors[categories.length % colors.length]);
+  if (category) {
+    const save = document.createElement('button');
+    save.className = 'btn btn-ghost';
+    save.textContent = t('common.save');
+    save.onclick = () => { if (code.reportValidity()) catSetColor(category.id, code.value); };
+    strip.append(save);
+  }
+  return strip;
 }
 
 async function catAdd() {
@@ -4324,7 +4198,10 @@ async function catAdd() {
   const name = (input.value || '').trim();
   if (!name) { toast(t('cat.enterName'), 'err'); return; }
   if (categories.some(c => c.name.toLowerCase() === name.toLowerCase())) { toast(t('cat.dup'), 'err'); return; }
-  const id = crypto.randomUUID();    categories.push({ id, name, color: catColor(id) });
+  const code = document.querySelector('#cat-palette input');
+  if (!code.reportValidity()) return;
+  const id = crypto.randomUUID();
+  categories.push({ id, name, color: code.value });
   input.value = '';
   await api.saveSettings({ categories });
   renderCategories();
@@ -4344,10 +4221,11 @@ function catStartRename(id) {
   input.className = 'sr-input cat-rename-input';
   input.value = old;
   const commit = async () => {
-    const t = input.value.trim();
-    if (t && t !== old) {
-      if (categories.some(x => x.id !== id && x.name.toLowerCase() === t.toLowerCase())) { toast(t('cat.dup'), 'err'); renderCategories(); return; }
-      cat.name = t;
+    input.onblur = null;
+    const next = input.value.trim();
+    if (next && next !== old) {
+      if (categories.some(x => x.id !== id && x.name.toLowerCase() === next.toLowerCase())) { toast(t('cat.dup'), 'err'); renderCategories(); return; }
+      cat.name = next;
       await api.saveSettings({ categories });
       renderCategories();
       renderFilterCategories();
@@ -4358,8 +4236,8 @@ function catStartRename(id) {
     }
   };
   input.onkeydown = (e) => {
-    if (e.key === 'Enter') commit();
-    else if (e.key === 'Escape') renderCategories();
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    else if (e.key === 'Escape') { input.onblur = null; renderCategories(); }
   };
   input.onblur = commit;
   nameEl.replaceWith(input);
@@ -5300,7 +5178,7 @@ function openPkgServerList(pkgId) {
   const p = packages.find(x => x.id === pkgId);
   if (!p) return;
   const link = String(p.link || '').trim();
-  const placeId = _extractPlaceId(link);
+  const placeId = _pkgPublicPlace(link);
   if (!placeId) { toast(t('srv.errResolve'), 'err'); return; }
   openServerList(parseInt(placeId, 10), { packageId: pkgId, placeId: parseInt(placeId, 10) });
 }
@@ -5316,7 +5194,8 @@ async function launchPkgToServer(jobId) {
 }
 
 async function _launchPkgAtServer(p, placeId, jobId) {
-  const members = pkgMembers(p);
+  if (!_pkgPublicPlace(p.link) || String(placeId)!==_pkgPublicPlace(p.link)) return toast(t('hub.changed'),'err');
+  const members = pendingMembers(p);
   if (!members.length) { toast(t('pkg.noAccounts'), 'err'); return; }
   if (settings.multiInstance === false) { toast(t('settings.multiInstanceGroupBlocked'), 'err'); return; }
   const job = _pkgBeginLaunch(p, members);
@@ -5341,10 +5220,16 @@ const _pkgLaunchingAccounts = new Set();
 const _pkgReservedServers = new Map();
 
 function _refreshLaunchPresentation() {
+  if(typeof Hub!=='undefined')Hub.updateProgress();
   if (typeof refreshAccountStatuses === 'function') refreshAccountStatuses();
 }
 
 function _pkgBeginLaunch(p, members) {
+  const field = !p.transient && document.getElementById('pkg-link-' + p.id);
+  if (field && typeof field.value === 'string' && field.value.trim() !== String(p.link || '').trim()) {
+    toast(t('hub.changed'), 'err');
+    return null;
+  }
   if (_pkgLaunchJobs.has(p.id) || members.some(m => _pkgLaunchingAccounts.has(m.id) || _srvPendingEntries.has(m.id) || _launchingId === m.id)) {
     toast(t('pkg.launchBusy'), 'err');
     return null;
@@ -5393,12 +5278,13 @@ async function _pkgLaunchDelay(job, delay) {
 // An uncertain/failed spawn is never retried with a different server: the
 // first process may already exist. Each account gets exactly one attempt.
 async function _pkgExecuteLaunches(job, entries, delay = 0) {
-  const result = { ok: 0, errors: [], attempted: 0 };
+  const result = { ok: 0, errors: [], failed: [], attempted: 0 };
   for (let i = 0; i < entries.length && !job.cancelled; i++) {
     const { account: m, target } = entries[i];
+    if (_launchedIds.has(m.id) || _homeIds.has(m.id) || !accounts.includes(m)) continue;
     job.currentAccount = m.id;
     _refreshLaunchPresentation();
-    logEntry('info', 'launch', 'Launching Roblox for ' + (m.username || m.id), { accountId: m.id, target: target || 'Roblox home' });
+    logEntry('info', 'launch', 'Launching Roblox for ' + (m.username || m.id), { accountId: m.id });
     let res;
     try { res = await api.launchRoblox(m.id, m.cookie, target); }
     catch (e) { res = { success: false, error: e?.message || String(e) }; }
@@ -5415,9 +5301,11 @@ async function _pkgExecuteLaunches(job, entries, delay = 0) {
       job.cancelled = true;
     } else {
       const error = res?.error || 'Launch failed';
-      result.errors.push(error);
+      result.failed.push(m.id);
+      const reason = destination(target).kind === 'private' ? t('hub.privateFailed') : error;
+      result.errors.push((m.nickname||m.username)+' · '+reason);
       _flagCookieMaybeDead(m.id, error);
-      logEntry('err', 'launch', error, { accountId: m.id, target });
+      logEntry('err', 'launch', reason, { accountId: m.id });
       // Respect a global rate limit instead of marching through the group.
       if (res?.status === 429 || /HTTP\s*429|rate[ -]?limit|cooldown|Retry-After/i.test(error)) break;
     }
@@ -5446,42 +5334,10 @@ function _srvDistributionExclusions(placeId) {
 
 // One distinct nonempty public server per account, lowest population first.
 // Leave excess accounts untouched when there are fewer suitable servers.
-async function distributePkg(pkgId) {
+async function distributePkg(pkgId, only) {
   const p = packages.find(x => x.id === pkgId);
-  if (!p) return;
-  const members = pkgMembers(p);
-  if (!members.length) { toast(t('pkg.noAccounts'), 'err'); return; }
-  if (settings.multiInstance === false) {
-    toast(t('settings.multiInstanceGroupBlocked'), 'err');
-    return;
-  }
-  const link = String(p.link || '').trim();
-  const placeId = _extractPlaceId(link);
-  if (!placeId) { toast(t('srv.errResolve'), 'err'); return; }
-  const job = _pkgBeginLaunch(p, members);
-  if (!job) return;
-  try {
-    const servers = await _srvFetchCandidates(placeId, {
-      needed: members.length, minPlayers: 1,
-      exclude: _srvDistributionExclusions(placeId), cancelled: () => job.cancelled,
-    });
-    if (job.cancelled) return;
-    // Another group may have reserved a server while this fetch was pending.
-    const excludedNow = _srvDistributionExclusions(placeId);
-    const chosen = servers.filter(s => !excludedNow.has(s.id)).slice(0, members.length);
-    if (!chosen.length) { toast(t('pkg.noLivelyServers'), 'err'); return; }
-    for (const s of chosen) {
-      const key = placeId + ':' + s.id;
-      _pkgReservedServers.set(key, job);
-      job.reserved.push(key);
-    }
-    const entries = chosen.map((s, i) => ({ account: members[i], target: placeId + ':' + s.id }));
-    const result = await _pkgExecuteLaunches(job, entries, Math.max(0, Math.min(60000, Number(p.launchDelay) || 0)));
-    _pkgReportLaunch(job, p, result, members.length, true);
-  } catch (e) {
-    logEntry('err', 'launch', e?.message || String(e), { packageId: p.id });
-    if (!job.cancelled) toast(e?.message || String(e), 'err');
-  } finally { _pkgFinishLaunch(job); }
+  if (p?.serverMode && p.serverMode !== 'same') return toast(t('hub.changed'), 'err');
+  if (p) return groupRoute(p, 'quiet', only);
 }
 
 // A random join uses one bounded fresh search and never retries failed auth.
@@ -5619,14 +5475,14 @@ function togglePkgExpand(id) {
 }
 function duplicatePackage(id) {
   const p = packages.find(x => x.id === id); if (!p) return;
-  packages.push({ id: crypto.randomUUID(), name: t('groups.copyOf', { name: p.name }), accountIds: [...(p.accountIds || [])], link: p.link || '', color: p.color || '', pinned: false, launchOrder: p.launchOrder ? [...p.launchOrder] : undefined, launchDelay: p.launchDelay || 0 });
+  packages.push({ id: crypto.randomUUID(), name: t('groups.copyOf', { name: p.name }), serverMode: p.serverMode || 'same', memberServers: { ...p.memberServers }, accountIds: [...(p.accountIds || [])], link: p.link || '', color: p.color || '', pinned: false, launchOrder: p.launchOrder ? [...p.launchOrder] : undefined, launchDelay: p.launchDelay || 0 });
   api.savePackages(packages);
   renderPackages();
   toast(t('pkg.duplicated'), 'ok');
 }
 function exportPackage(id) {
   const p = packages.find(x => x.id === id); if (!p) return;
-  const data = { name: p.name, accountIds: p.accountIds || [], link: p.link || '', color: p.color || '', launchDelay: p.launchDelay || 0 };
+  const data = { name: p.name, serverMode: p.serverMode || 'same', launchOrder: p.launchOrder, accountIds: p.accountIds || [], link: p.link || '', color: p.color || '', launchDelay: p.launchDelay || 0 };
   navigator.clipboard?.writeText(JSON.stringify(data, null, 2)).then(
     () => toast(t('pkg.exported'), 'ok'),
     () => toast(t('pkg.exportFail'), 'err')
@@ -5637,9 +5493,9 @@ async function importPackage() {
   if (!raw) return;
   try {
     const data = JSON.parse(raw);
-    if (!data || typeof data.name !== 'string') throw new Error('bad json');
+    if (!data || typeof data.name !== 'string' || (data.serverMode != null && !routeModes.includes(data.serverMode))) throw new Error('bad json');
     const ids = Array.isArray(data.accountIds) ? data.accountIds.filter(id => accounts.some(a => a.id === id)) : [];
-    packages.push({ id: crypto.randomUUID(), name: data.name, accountIds: ids, link: typeof data.link === 'string' ? data.link : '', color: typeof data.color === 'string' ? data.color : '', pinned: false, launchOrder: undefined, launchDelay: Number(data.launchDelay) || 0 });
+    packages.push({ id: crypto.randomUUID(), name: data.name, serverMode: data.serverMode || 'same', accountIds: ids, link: typeof data.link === 'string' ? data.link : '', color: typeof data.color === 'string' ? data.color : '', pinned: false, launchOrder: Array.isArray(data.launchOrder) ? data.launchOrder.filter(id => ids.includes(id)) : undefined, launchDelay: Number(data.launchDelay) || 0 });
     api.savePackages(packages);
     renderPackages();
     toast(t('pkg.imported'), 'ok');
@@ -5649,19 +5505,11 @@ async function importPackage() {
 }
 async function relaunchDownedPackage(id) {
   const p = packages.find(x => x.id === id); if (!p) return;
-  const members = pkgMembers(p);
-  const downed = members.filter(m => (p.link || m.gameTarget) && _sessionLaunched.has(m.id) && !_launchedIds.has(m.id) && !_homeIds.has(m.id) && !(_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked' || m._cookieInvalid));
+  const downed = pendingMembers(p).filter(m => (p.link || m.gameTarget) && _sessionLaunched.has(m.id) && !(_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked' || m._cookieInvalid));
   if (!downed.length) { toast(t('pkg.noDowned'), 'ok'); return; }
-  if (settings.multiInstance === false) { toast(t('settings.multiInstanceGroupBlocked'), 'err'); return; }
-  const job = _pkgBeginLaunch(p, downed);
-  if (!job) return;
-  try {
-    const link = String(p.link || '').trim();
-    const entries = downed.map(account => ({ account, target: link || account.gameTarget || null }));
-    const result = await _pkgExecuteLaunches(job, entries, Math.max(0, Math.min(60000, Number(p.launchDelay) || 0)));
-    _pkgReportLaunch(job, p, result, downed.length);
-  } finally { _pkgFinishLaunch(job); }
+  return groupRoute(p, p.serverMode || 'same', downed.map(m=>m.id));
 }
+
 async function trimPackage(id) {
   const p = packages.find(x => x.id === id); if (!p) return;
   const running = pkgMembers(p).filter(m => _launchedIds.has(m.id));
@@ -5695,7 +5543,7 @@ function renderPackages() {
     const avatarsHtml = shown.map(m => `<div class="pkg-avatar${_launchedIds.has(m.id) ? ' online' : ''}${_homeIds.has(m.id) ? ' home' : ''}" id="pkg-av-${p.id}-${m.id}" data-acc-id="${m.id}" data-uid="${m.userId || ''}" data-uname="${esc(m.username || '')}" data-nick="${esc(m.nickname || '')}">${esc((m.username || '?')[0].toUpperCase())}<span class="pkg-avatar-dot"></span></div>`).join('')
       + (extra > 0 ? `<div class="pkg-avatar more">+${extra}</div>` : '');
     const pct = st.total ? Math.round((st.running + st.home) / st.total * 100) : 0;
-    const pkgPlace = _extractPlaceId(p.link);
+    const pkgPlace = _pkgPublicPlace(p.link);
     const membersHtml = members.map(m => {
       const cls = _homeIds.has(m.id) ? 'home' : (_launchedIds.has(m.id) ? 'running' : ((_cookieStatus[m.id] === 'dead' || _cookieStatus[m.id] === 'blocked') ? 'dead' : 'idle'));
       const lbl = _homeIds.has(m.id) ? t('accounts.home') : (_launchedIds.has(m.id) ? t('accounts.launched') : (_cookieStatus[m.id] === 'blocked' ? t('ui.blocked') : (_cookieStatus[m.id] === 'dead' ? t('accounts.expired') : t('accounts.notLaunched'))));
@@ -6058,39 +5906,13 @@ function loadPkgCover(pkgId, link) {
 // Only plain place IDs and public game URLs should auto-select a server.
 // Private/VIP links and explicit job IDs keep their original destination.
 function _pkgPublicPlace(link) {
-  if (/^\d+$/.test(link)) return link;
-  if (/^https?:\/\/(?:www\.)?roblox\.com\/games\/\d+(?:[/?#]|$)/i.test(link)
-      && !/[?&](?:privateServerLinkCode|linkCode)=/i.test(link)) return _extractPlaceId(link);
-  return '';
+  const d=destination(link);
+  return d.kind==='public'?d.place:'';
 }
 
 async function launchPackage(id) {
-  const p = packages.find(x => x.id === id);
-  if (!p) return;
-  const members = pkgMembers(p);
-  if (!members.length) { toast(t('pkg.noAccounts'), 'err'); return; }
-  if (settings.multiInstance === false) { toast(t('settings.multiInstanceGroupBlocked'), 'err'); return; }
-  const job = _pkgBeginLaunch(p, members);
-  if (!job) return;
-  try {
-    const link = String(p.link || '').trim();
-    const placeId = _pkgPublicPlace(link);
-    let sharedTarget = link;
-    if (placeId) {
-      const servers = await _srvFetchCandidates(placeId, {
-        needed: 1, slots: members.length, cancelled: () => job.cancelled,
-      });
-      if (job.cancelled) return;
-      if (!servers.length) { toast(t('pkg.noGoodServers'), 'err'); return; }
-      sharedTarget = placeId + ':' + servers[0].id;
-    }
-    const entries = members.map(account => ({ account, target: sharedTarget || account.gameTarget || null }));
-    const result = await _pkgExecuteLaunches(job, entries, Math.max(0, Math.min(60000, Number(p.launchDelay) || 0)));
-    _pkgReportLaunch(job, p, result, members.length);
-  } catch (e) {
-    logEntry('err', 'launch', e?.message || String(e), { packageId: p.id });
-    if (!job.cancelled) toast(e?.message || String(e), 'err');
-  } finally { _pkgFinishLaunch(job); }
+  const p=packages.find(item=>item.id===id);
+  if(p)return groupRoute(p);
 }
 
 async function killPackage(id) {
@@ -6265,35 +6087,7 @@ document.addEventListener('keydown', e => {
 
 let chartTab = 'popular';
 let allCharts = {};
-let chartsLoaded = false;
-
-function switchChartTab(tab) {
-  chartTab = tab;
-  document.querySelectorAll('#page-charts .tab-btn').forEach(t => t.classList.remove('active'));
-  document.getElementById('ctab-' + tab).classList.add('active');
-  const isPriv = tab === 'private';
-  const searchWrap = document.querySelector('#page-charts .chart-search-wrap');
-  if (searchWrap) searchWrap.style.display = isPriv ? 'none' : '';
-  document.getElementById('charts-private').style.display = isPriv ? '' : 'none';
-  const grid = document.getElementById('charts-grid');
-  const loading = document.getElementById('charts-loading');
-  const empty = document.getElementById('charts-empty');
-  if (isPriv) {
-    // Hide the games surfaces so only the private panel shows.
-    if (grid) grid.style.display = 'none';
-    if (loading) loading.style.display = 'none';
-    if (empty) empty.style.display = 'none';
-    renderPrivateServers();
-    positionTabSlider(document.getElementById('ctab-' + tab).closest('.tab-bar'));
-    return;
-  }
-  const s = document.getElementById('chart-search'); if (s) s.value = '';
-  _searchMode = false;
-  if (chartsLoaded) renderCharts(allCharts[tab] || [], false);
-  else loadCharts();
-  positionTabSlider(document.getElementById('ctab-' + tab).closest('.tab-bar'));
-}
-
+function switchChartTab(tab) { return Hub.browse(tab); }
 // ── Saved private/VIP servers ──────────────────────────────────────────
 // Roblox exposes no API listing other people's private servers, so links
 // are saved here once and joined in one click. Stored in settings.json,
@@ -6303,104 +6097,9 @@ function _savedServers() {
   if (!Array.isArray(settings.savedServers)) settings.savedServers = [];
   return settings.savedServers;
 }
-function _privLooksLikeGameLink(link) {
-  if (!link) return false;
-  return /(\d{6,})|roblox\.com|privateServerLinkCode|share|code=|placeId=/i.test(link);
-}
-function privAdd() {
-  const nameEl = document.getElementById('priv-name');
-  const linkEl = document.getElementById('priv-link');
-  const name = (nameEl ? nameEl.value : '').trim().slice(0, 40) || t('priv.untitled');
-  const link = (linkEl ? linkEl.value : '').trim();
-  if (!_privLooksLikeGameLink(link)) { toast(t('priv.invalid'), 'err'); if (linkEl) linkEl.focus(); return; }
-  const list = _savedServers();
-  list.unshift({ id: 'ps_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name, link });
-  if (list.length > 50) list.length = 50;
-  try { api.saveSettings({ savedServers: list }).catch(() => {}); } catch {}
-  if (nameEl) nameEl.value = '';
-  if (linkEl) linkEl.value = '';
-  renderPrivateServers();
-  toast(t('priv.added', { name }), 'ok');
-}
-function privRemove(id) {
-  const list = _savedServers();
-  const e = list.find(x => x.id === id);
-  confirmAction(t('priv.removeConfirm', { name: e ? e.name : '' }), () => {
-    settings.savedServers = _savedServers().filter(x => x.id !== id);
-    try { api.saveSettings({ savedServers: settings.savedServers }).catch(() => {}); } catch {}
-    renderPrivateServers();
-  });
-}
-function privCopy(id) {
-  const e = _savedServers().find(x => x.id === id);
-  if (!e) return;
-  navigator.clipboard.writeText(e.link).then(() => toast(t('priv.copied'), 'ok')).catch(() => {});
-}
-async function privJoin(id) {
-  const e = _savedServers().find(x => x.id === id);
-  if (!e) return;
-  const sel = document.getElementById('priv-acc-' + id);
-  const acc = accounts.find(a => a.id === (sel ? sel.value : ''));
-  if (!acc) { toast(t('priv.noAccounts'), 'err'); return; }
-  if (!acc.cookie) { toast(t('acct.noCookie'), 'err'); return; }
-  logEntry('info', 'launch', `Launching ${acc.username || acc.id} into saved server "${e.name}"...`, { accountId: acc.id, target: e.link });
-  let res = null;
-  try { res = await api.launchRoblox(acc.id, acc.cookie, e.link); } catch (err) { res = { success: false, error: err?.message || String(err) }; }
-  if (res && res.success) {
-    markLaunched(acc.id);
-    toast(t('priv.launched', { u: acc.nickname || acc.username || '', name: e.name }), 'ok');
-  } else if (!(res && res.cancelled)) {
-    if (res && res.error) _flagCookieMaybeDead(acc.id, res.error);
-    toast((res && res.error) || t('priv.failed'), 'err');
-  }
-}
-function renderPrivateServers() {
-  const wrap = document.getElementById('priv-list');
-  if (!wrap) return;
-  const list = _savedServers();
-  if (!list.length) {
-    wrap.innerHTML = '<div class="logs-empty"><span class="material-icons-round">lock</span>' + esc(t('priv.empty')) + '</div>';
-    return;
-  }
-  const accOpts = accounts.map(a => '<option value="' + a.id + '">' + esc(a.nickname || a.username || a.id) + '</option>').join('');
-  wrap.innerHTML = '<div class="dash-feed">' + list.map(e => {
-    const shortLink = e.link.length > 46 ? e.link.slice(0, 46) + '…' : e.link;
-    return '<div class="dash-feed-row" style="align-items:center">' +
-      '<span class="dash-ic purple" style="width:22px;height:22px;font-size:12px"><span class="material-icons-round" style="font-size:13px">lock</span></span>' +
-      '<span class="dash-feed-text" style="min-width:0"><b>' + esc(e.name) + '</b><br/><span style="opacity:.65;font-size:11px;word-break:break-all">' + esc(shortLink) + '</span></span>' +
-      (accounts.length ? '<select class="sr-input" id="priv-acc-' + e.id + '" style="height:30px;max-width:150px;font-size:11.5px">' + accOpts + '</select>' : '') +
-      '<button class="btn btn-primary btn-sm" onclick="privJoin(\'' + e.id + '\')" title="' + esc(t('priv.join')) + '"><span class="material-icons-round">play_arrow</span></button>' +
-      '<button class="btn btn-ghost btn-sm" onclick="privCopy(\'' + e.id + '\')" title="' + esc(t('priv.copyLink')) + '"><span class="material-icons-round">content_copy</span></button>' +
-      '<button class="btn btn-ghost btn-sm" onclick="privRemove(\'' + e.id + '\')" title="' + esc(t('priv.remove')) + '"><span class="material-icons-round">delete_outline</span></button>' +
-      '</div>';
-  }).join('') + '</div>';
-}
+function renderPrivateServers() { Hub.renderLibrary(); }
 
-async function loadCharts() {
-  const grid = document.getElementById('charts-grid');
-  const loading = document.getElementById('charts-loading');
-  const empty = document.getElementById('charts-empty');
-  chartsLoaded = false;
-  grid.style.display = 'none'; empty.style.display = 'none'; loading.style.display = 'flex';
-
-  try {
-    // Use official Roblox explore-api with a random sessionId per load
-    const [popular, trending, favorited] = await Promise.all([
-      fetchRobloxGames('top-playing-now'),
-      fetchRobloxGames('top-rated'),
-      fetchRobloxGames('top-earning'),
-    ]);
-    allCharts = { popular, trending, favorited };
-    chartsLoaded = true;
-    loading.style.display = 'none';
-    renderCharts(allCharts[chartTab] || [], false);
-  } catch(e) {
-    console.error('Charts load error:', e);
-    loading.style.display = 'none';
-    empty.style.display = 'flex';
-  }
-}
-
+function loadCharts() { return Hub.refresh(); }
 function randomGuid() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
     const r = Math.random() * 16 | 0;
@@ -6438,70 +6137,16 @@ async function fetchRobloxGamesUncached(sortId) {
     placeId: g.rootPlaceId || g.placeId,
     name: g.name,
     playerCount: g.playerCount,
+    likes: Hub.like(g.totalUpVotes,g.totalDownVotes),
     thumbUrl: thumbMap[g.universeId] || ''
   }));
 }
 
-let _chartGameMap = {};
-// Favorited games (by universe/place id) — pinned to the top of every chart
-// tab. Persisted in localStorage so the stars survive restarts.
+// Local game favorites, shared with the destination picker.
 let _favGames = new Set();
 try { _favGames = new Set(JSON.parse(localStorage.getItem('mr_fav_games') || '[]')); } catch {}
 function _gameKey(g) { return g.universeId || g.placeId || g.id || g.name || ''; }
 function saveFavGames() { try { localStorage.setItem('mr_fav_games', JSON.stringify([..._favGames])); } catch {} }
-function toggleFavGame(i) {
-  const g = _chartGameMap[i]; if (!g) return;
-  const key = _gameKey(g); if (!key) return;
-  if (_favGames.has(key)) _favGames.delete(key); else _favGames.add(key);
-  saveFavGames();
-  const btn = document.querySelector(`.chart-card[data-idx="${i}"] .chart-fav`);
-  if (btn) btn.classList.toggle('active', _favGames.has(key));
-  if (!_searchMode) renderCharts(allCharts[chartTab] || [], false);
-}
-let _searchDebounce = null;
-let _searchMode = false;
-
-function renderCharts(games, searchMode) {
-  const grid = document.getElementById('charts-grid');
-  const emptyEl = document.getElementById('charts-empty');
-  const loading = document.getElementById('charts-loading');
-  loading.style.display = 'none';
-  _chartGameMap = {};
-  if (!games || !games.length) {
-    emptyEl.style.display = 'flex';
-    grid.style.display = 'none';
-    return;
-  }
-  // Pinned favourites float to the top of the chart (search results keep
-  // their own ordering).
-  if (!searchMode && _favGames.size) {
-    games = [...games.filter(g => _favGames.has(_gameKey(g))), ...games.filter(g => !_favGames.has(_gameKey(g)))];
-  }
-  emptyEl.style.display = 'none';
-  grid.style.display = 'grid';
-  grid.innerHTML = games.map((g, i) => {
-    _chartGameMap[i] = g;
-    const players = typeof g.playerCount === 'number' ? Number(g.playerCount).toLocaleString() + ' playing' : '';
-    // Rank only means something against the chart order; a search result list
-    // has no ranking to show, so the overlay badge is skipped there instead of
-    // labelling every card with the same "Search result" text.
-    const rankLabel = searchMode ? '' : `<div class="chart-card-rank">#${i + 1}</div>`;
-    const thumb = g.thumbUrl
-      ? `<img class="chart-card-thumb" src="${esc(g.thumbUrl)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=chart-card-thumb-ph><span class=material-icons-round>videogame_asset</span></div>'"/>`
-      : `<div class="chart-card-thumb-ph"><span class="material-icons-round">videogame_asset</span></div>`;
-    const favKey = _gameKey(g);
-    const favCls = favKey && _favGames.has(favKey) ? ' active' : '';
-    return `<div class="chart-card${favCls ? ' is-fav' : ''}" data-idx="${i}" style="animation-delay:${i * 12}ms" onclick="openGameModal(${i})" title="View game info">
-      ${favKey ? `<button class="chart-fav${favCls}" onclick="event.stopPropagation();toggleFavGame(${i})" title="Favorite"><span class="material-icons-round">star</span></button>` : ''}
-      ${thumb}
-      ${rankLabel}
-      <div class="chart-card-body">
-        <div class="chart-card-name">${esc(g.name || 'Unknown')}</div>
-        ${players ? `<div class="chart-card-stat"><span class="material-icons-round">people</span>${players}</div>` : ''}
-      </div>
-    </div>`;
-  }).join('');
-}
 
 async function searchRobloxGamesUncached(query) {
   const sessionId = randomGuid();
@@ -6548,65 +6193,7 @@ async function searchRobloxGamesUncached(query) {
   }).filter(g => g.placeId);
 }
 
-function filterCharts(val) {
-  clearTimeout(_searchDebounce);
-  const query = val.trim();
-  if (!query) {
-    _searchMode = false;
-    if (chartsLoaded) renderCharts(allCharts[chartTab] || [], false);
-    else {
-      document.getElementById('charts-grid').style.display = 'none';
-      document.getElementById('charts-empty').style.display = 'none';
-      document.getElementById('charts-loading').style.display = 'flex';
-    }
-    return;
-  }
-  _searchMode = true;
-  _searchDebounce = setTimeout(async () => {
-    const grid = document.getElementById('charts-grid');
-    const loading = document.getElementById('charts-loading');
-    const emptyEl = document.getElementById('charts-empty');
-    grid.style.display = 'none';
-    emptyEl.style.display = 'none';
-    loading.style.display = 'flex';
-    try {
-      const results = await searchRobloxGames(query);
-      // Only apply if search box still has same value
-      if (document.getElementById('chart-search').value.trim() === query) {
-        renderCharts(results, true);
-      }
-    } catch(e) {
-      console.error('Search error:', e);
-      loading.style.display = 'none';
-      emptyEl.style.display = 'flex';
-    }
-  }, 420);
-}
-
-let _gameModal = {};
-function openGameModal(idx) {
-  const g = _chartGameMap[idx];
-  if (!g) return;
-  _gameModal = g;
-  const thumb = document.getElementById('game-modal-thumb');
-  if (g.thumbUrl) { thumb.src = g.thumbUrl; thumb.style.display = 'block'; }
-  else { thumb.style.display = 'none'; }
-  document.getElementById('game-modal-name').textContent = g.name || 'Unknown';
-  document.getElementById('game-modal-id').textContent = g.placeId || '-';
-  const stat = typeof g.playerCount === 'number' ? Number(g.playerCount).toLocaleString() + ' playing now' : '';
-  document.getElementById('game-modal-stat').textContent = stat;
-  openModal('m-game');
-}
-function copyGameId() {
-  const id = String(_gameModal.placeId || '');
-  if (!id) return;
-  navigator.clipboard.writeText(id).then(() => toast(t('acct.placeCopied'), 'ok'));
-}
-function gamePageOpen() {
-  if (_gameModal.placeId) api.openExternal('https://www.roblox.com/games/' + _gameModal.placeId);
-}
-
-
+function filterCharts(val) { Hub.search(val); }
 // ── Mixer (graphics / fps / volume / kill) ─────────────────────────────────
 const FF_GFX = 'DFIntDebugFRMQualityLevelOverride';
 const FF_FPS = 'DFIntTaskSchedulerTargetFps';
@@ -6684,7 +6271,7 @@ function clampInt(v, min, max, dflt) {
 }
 
 function setRunningBadges(n) {
-  const txt = n + ' running';
+  const txt = t('nav.liveCount',{n});
   const tb = document.getElementById('tb-running');
   if (tb) {
     tb.textContent = txt;
@@ -6854,11 +6441,10 @@ async function syncInstances(src) {
   const btnDash = document.getElementById('dash-sync-btn');
   const btnAcct = document.getElementById('acct-sync-btn');
   const btns = [btnDash, btnAcct].filter(Boolean);
-  const origLabels = btns.map(b => b ? b.textContent : '');
   btns.forEach(b => {
     if (b) {
       b.disabled = true;
-      b.textContent = 'Syncing...';
+      b.setAttribute('aria-busy', 'true');
       b.style.opacity = '0.6';
     }
   });
@@ -6872,10 +6458,10 @@ async function syncInstances(src) {
   } catch (e) {
     logEntry('warn', 'system', `Sync failed: ${e}`);
   } finally {
-    btns.forEach((b, i) => {
+    btns.forEach(b => {
       if (b) {
         b.disabled = false;
-        b.textContent = origLabels[i] || 'Sync';
+        b.removeAttribute('aria-busy');
         b.style.opacity = '';
       }
     });
@@ -7103,6 +6689,7 @@ function mixKillAll(btn) {
 
 function _setKillLabel(btn, text) {
   btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">warning</span><span>' + esc(text) + '</span>';
+  btn.lastElementChild.dataset.count = text.match(/\d+/)?.[0] || '';
 }
 
 function _resetKillConfirm() {
@@ -7195,306 +6782,8 @@ async function mixTrimMemory(btnId = 'set-trim-btn') {
   }
 }
 
-function genToggleKey() {
-  const inp = document.getElementById('gen-apikey');
-  const icon = document.getElementById('gen-eye-icon');
-  if (inp.type === 'password') { inp.type = 'text'; icon.textContent = 'visibility_off'; }
-  else { inp.type = 'password'; icon.textContent = 'visibility'; }
-}
-
-// Literal values BloxGen's API expects for `type`, confirmed against their
-// own /api/prices response (which echoes these back as its object keys) --
-// the docs only ever show these as human-readable labels in prose, and
-// guessing at slugs like "30day" instead would have silently 400'd.
-const GEN_TYPES = [
-  { value: 'alt', label: 'Alt', desc: 'Fresh alt accounts' },
-  { value: '+30 days old', label: '+30 days old', desc: 'Accounts aged 30+ days' },
-  { value: '+1 year old', label: '+1 year old', desc: 'Accounts aged 1+ year' },
-  { value: '5+ years old', label: '5+ years old', desc: 'Accounts aged 5+ years' },
-  { value: 'dump', label: 'Dump', desc: 'Dump accounts with extra account metadata' },
-];
-let _genType = 'alt';
-
-// Account-type selection only applies to BloxGen (Altgen has no equivalent
-// tiers in what this app sends it), so the row hides itself for an Altgen
-// key instead of showing a control that does nothing.
-function genOnKeyInput() {
-  const inp = document.getElementById('gen-apikey');
-  const apiKey = ((inp && inp.value) || '').trim();
-  const k = genActiveKey();
-  if (k && (k.key || '') !== (inp ? inp.value : '')) { k.key = inp ? inp.value : ''; genKeysSave(); genRenderKeySelect(); }
-  const row = document.getElementById('gen-type-row');
-  if (row) row.style.display = apiKey.startsWith('BLOX-') ? '' : 'none';
-  genKeysTick();
-  // Debounced stock readout while typing a key (not on every keystroke).
-  try { clearTimeout(window._genStockT); } catch {}
-  try {
-    window._genStockT = setTimeout(() => {
-      const cur = ((document.getElementById('gen-apikey') || {}).value || '').trim();
-      if (cur.startsWith('BLOX-') && cur.length > 10) genRefreshStock();
-      else { const l = document.getElementById('gen-stock-label'); if (l) l.textContent = ''; }
-    }, 1000);
-  } catch {}
-}
-
-// Value -> i18n key pairs for the account-type dropdown; the passed label/desc
-// args from the HTML onclick are ignored so the labels follow the UI language.
-const GEN_TYPE_I18N = {
-  'alt': ['gen.alt', 'gen.altDesc'],
-  '+30 days old': ['gen.type30', 'gen.type30Desc'],
-  '+1 year old': ['gen.type1y', 'gen.type1yDesc'],
-  '5+ years old': ['gen.type5y', 'gen.type5yDesc'],
-  'dump': ['gen.dump', 'gen.dumpDesc'],
-};
-function genSetType(value, label, desc) {
-  if (_genWatch && value !== _genWatch.type) genStopWatch(false);
-  _genType = value;
-  const keys = GEN_TYPE_I18N[value] || ['gen.alt', 'gen.altDesc'];
-  const lbl = document.getElementById('cdd-gentype-label');
-  const dsc = document.getElementById('gen-type-desc');
-  if (lbl) lbl.textContent = t(keys[0]);
-  if (dsc) dsc.textContent = t(keys[1]);
-  document.querySelectorAll('#cdd-gentype-menu .cdd-option').forEach(o => {
-    o.classList.toggle('selected', o.dataset.value === value);
-  });
-  try { localStorage.setItem('bloxgen_type', value); } catch {}
-  closeAllCdd();
-  genRefreshStock();
-}
-
-// Live stock readout from the server (GET /api/stock): shows whether the
-// selected type is actually available before spending a generate call.
-// Free accounts only ever see `alt` here; regions stay empty below Ultra.
-async function genBloxgenStock(apiKey) {
-  try {
-    const resp = await fetch('https://core.bloxgen.net/api/stock?apiKey=' + encodeURIComponent(apiKey));
-    const j = await resp.json();
-    if (j && j.success && j.data) return j.data;
-  } catch {}
-  return null;
-}
-async function genRefreshStock() {
-  const lbl = document.getElementById('gen-stock-label');
-  if (!lbl) return;
-  const apiKey = (document.getElementById('gen-apikey').value || '').trim();
-  if (!apiKey.startsWith('BLOX-')) { lbl.textContent = ''; return; }
-  lbl.style.color = '';
-  lbl.textContent = t('gen.stockChecking');
-  const data = await genBloxgenStock(apiKey);
-  // Key or type changed while fetching -- drop the stale answer.
-  const cur = (document.getElementById('gen-apikey').value || '').trim();
-  if (cur !== apiKey) return;
-  if (!data || !data[_genType]) { lbl.textContent = ''; return; }
-  const ok = data[_genType].available === true;
-  lbl.textContent = ok ? t('gen.stockYes', { type: _genType }) : t('gen.stockNo', { type: _genType });
-  lbl.style.color = ok ? 'var(--ok, #22c55e)' : 'var(--warn, #f59e0b)';
-}
-
-// ── Stock watch: auto-generate the moment a wave restocks ──────────────────
-// Free API stock arrives in waves ("Restocks on Discord") and is consumed in
-// seconds, so clicking Generate manually almost always loses. Arming the watch
-// polls /api/stock every 30s and fires one generate with the armed key+type
-// when it turns available. Session-only: it never survives a restart.
-let _genWatch = null; // { keyId, type, started, timer }
-function genToggleWatch() {
-  if (_genWatch) { genStopWatch(false); return; }
-  const apiKey = (document.getElementById('gen-apikey').value || '').trim();
-  if (!apiKey.startsWith('BLOX-')) { toast(t('gen.apiKeyBad'), 'err'); return; }
-  const prof = genActiveKey();
-  _genWatch = { keyId: prof ? prof.id : null, type: _genType, started: Date.now(), timer: null };
-  genWatchUi();
-  toast(t('gen.watchOn', { type: _genType }), 'ok');
-  genWatchPoll();
-  _genWatch.timer = setInterval(genWatchPoll, 30000);
-}
-async function genWatchPoll() {
-  if (!_genWatch) return;
-  const prof = genActiveKey();
-  const apiKey = (document.getElementById('gen-apikey').value || '').trim();
-  // Key switched or cleared mid-watch: stand down instead of ever firing a
-  // generate on a credential the user didn't arm.
-  if (!prof || prof.id !== _genWatch.keyId || apiKey !== (prof.key || '').trim()) { genStopWatch(false); return; }
-  if (_genType !== _genWatch.type) { genStopWatch(false); return; }
-  const stock = await genBloxgenStock(apiKey);
-  if (!_genWatch) return;
-  if (stock && stock[_genWatch.type] && stock[_genWatch.type].available === true) {
-    _genWatch = null;
-    genWatchUi();
-    toast(t('gen.stockFound'), 'ok');
-    genCombo();
-  }
-}
-function genStopWatch(silent) {
-  if (!_genWatch) return;
-  clearInterval(_genWatch.timer);
-  _genWatch = null;
-  genWatchUi();
-  if (!silent) toast(t('gen.watchOff'), 'warn');
-}
-function genWatchUi() {
-  const btn = document.getElementById('gen-watch-btn');
-  if (!btn) return;
-  btn.classList.toggle('btn-primary', !!_genWatch);
-  btn.classList.toggle('btn-ghost', !_genWatch);
-  const lbl = document.getElementById('gen-watch-label');
-  if (lbl) lbl.textContent = _genWatch
-    ? t('gen.watching', { t: genElapsed(Date.now() - _genWatch.started) })
-    : t('gen.watch');
-}
-function genElapsed(ms) {
-  const s = Math.floor(ms / 1000);
-  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
-}
-
-// Provider is auto-detected from the key's prefix so the single API-key field
-// works for either service: BLOX- = BloxGen, MG_ = Altgen (altgen.me/docs).
-async function genCombo() {
-  const apiKey = (document.getElementById('gen-apikey').value || '').trim();
-
-  let provider;
-  if (apiKey.startsWith('BLOX-')) provider = 'bloxgen';
-  else if (apiKey.startsWith('MG_')) provider = 'altgen';
-  else {
-    toast(t('gen.apiKeyBad'), 'err');
-    return;
-  }
-  const prof = genActiveKey();
-
-  // Pre-check: a key still inside its cooldown fails immediately with the
-  // exact remaining time instead of spending an API call to get a 429.
-  if (provider === 'bloxgen' && prof) {
-    const left = genCdLeft(prof.id);
-    if (left > 0) {
-      const msg = t('gen.keyInCooldown', { label: prof.label, t: genFmtMs(left) });
-      if (_genClearPromise) await _genClearPromise;
-      _genHistory.unshift({ username: null, password: null, cookie: null, ts: Date.now(), ok: false, provider, type: _genType, key: prof.label, error: msg });
-      if (_genHistory.length > 500) _genHistory.length = 500;
-      api.writeGenHistory(_genHistory).catch(() => {});
-      _ghPrepend();
-      toast(msg, 'err');
-      return;
-    }
-  }
-
-  // Stock pre-check: ask the server if this type is available at all. A
-  // confirmed "out of stock" fails immediately with an exact message instead
-  // of spending a generate call to get a 404. If the stock endpoint itself
-  // fails, generation proceeds normally (telemetry must never block it).
-  if (provider === 'bloxgen') {
-    const stock = await genBloxgenStock(apiKey);
-    if (stock && stock[_genType] && stock[_genType].available === false) {
-      const msg = t('gen.stockNo', { type: _genType }) + ' — ' + t('gen.noStock');
-      if (_genClearPromise) await _genClearPromise;
-      _genHistory.unshift({ username: null, password: null, cookie: null, ts: Date.now(), ok: false, provider, type: _genType, key: prof ? prof.label : null, error: msg });
-      if (_genHistory.length > 500) _genHistory.length = 500;
-      api.writeGenHistory(_genHistory).catch(() => {});
-      _ghPrepend();
-      genRefreshStock();
-      toast(msg, 'err');
-      return;
-    }
-  }
-
-  const btn = document.getElementById('gen-btn');
-  const out = document.getElementById('gen-output');
-  const btnLabel = btn ? btn.querySelector('span:last-child') : null;
-  if (btn) { btn.disabled = true; if (btnLabel) btnLabel.textContent = t('gen.generating'); }
-
-  try {
-    const d = provider === 'bloxgen' ? await genBloxgen(apiKey) : await genAltgen(apiKey);
-
-    out.value = d.username + ':' + d.password;
-    out.select();
-
-    const counter = document.getElementById('gen-counter');
-    if (counter) counter.textContent = d.type ? ('Generated: ' + d.type + (d.cost != null ? ' · cost ' + d.cost : '')) : '';
-
-    // Store in history
-    if (_genClearPromise) await _genClearPromise; // let a pending Clear's disk write land first
-    _lastGenData = d;
-    _genHistory.unshift({ username: d.username, password: d.password, cookie: d.cookie, ts: Date.now(), ok: true, provider, type: _genType, key: prof ? prof.label : null });
-    if (_genHistory.length > 500) _genHistory.length = 500; // bound the persisted history
-    api.writeGenHistory(_genHistory).catch(() => {});
-    _ghPrepend();
-
-    // A fresh free-tier alt costs a 30-minute cooldown on this key, so arm
-    // the exact deadline now instead of waiting for the next 429 to tell us.
-    if (provider === 'bloxgen' && prof && _genType === 'alt') {
-      genCdSet(prof.id, Date.now() + FREE_ALT_CD_MS);
-      genKeysTick();
-    }
-    // A manual success supersedes any armed watch for this key.
-    if (typeof _genWatch !== 'undefined' && _genWatch) genStopWatch(true);
-    const toCopy = d.cookie || (d.username + ':' + d.password); // copy cookie if available, else username:password
-    navigator.clipboard.writeText(toCopy).catch(() => {});
-    genRefreshStock();
-
-    if (btn) { btn.disabled = false; if (btnLabel) btnLabel.textContent = 'Generate'; }
-
-  } catch (e) {
-    // Failed generations land in the history too so the status filter and the
-    // error messages make sense for mass runs.
-    if (_genClearPromise) await _genClearPromise;
-    _genHistory.unshift({ username: null, password: null, cookie: null, ts: Date.now(), ok: false, provider, type: _genType, key: prof ? prof.label : null, error: e.message || t('gen.genFailed') });
-    if (_genHistory.length > 500) _genHistory.length = 500;
-    api.writeGenHistory(_genHistory).catch(() => {});
-    _ghPrepend();
-    toast(e.message || t('gen.genFailed'), 'err');
-    genRefreshStock();
-    if (btn) { btn.disabled = false; if (btnLabel) btnLabel.textContent = t('gen.generate'); }
-  }
-}
-
-async function genBloxgen(apiKey) {
-  // 503 "inventory is syncing" is transient -- retry briefly instead of
-  // surfacing it as a failure.
-  let lastErr = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) await new Promise(r => setTimeout(r, 3000));
-    const resp = await fetch('https://core.bloxgen.net/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
-      body: JSON.stringify({ apiKey, type: _genType })
-    });
-    let data = null;
-    try { data = await resp.json(); } catch { lastErr = new Error(t('gen.genFailed')); continue; }
-    if (data.success) return data.data;
-    if (resp.status === 503 && /syncing/i.test(data.message || '')) {
-      lastErr = new Error(data.message);
-      continue;
-    }
-    // Cooldown is HTTP 429 with timeRemaining in ms -- arm the exact deadline
-    // on this key so selecting it later shows precisely how long is left.
-    const prof = genActiveKey();
-    const wait = data.timeRemaining != null ? +data.timeRemaining : NaN;
-    if (resp.status === 429 && prof && !isNaN(wait)) {
-      genCdSet(prof.id, Date.now() + wait);
-      genKeysTick();
-      throw new Error(t('gen.keyInCooldown', { label: prof.label, t: genFmtMs(wait) }));
-    }
-    // Empty stock for this type: the key is valid (the API answered), there
-    // is just nothing to pull right now. Say so plainly instead of showing
-    // the raw API text alone.
-    const raw = data.message || data.error || t('gen.genFailed');
-    if (/no accounts available/i.test(raw)) throw new Error(raw + ' — ' + t('gen.noStock'));
-    throw new Error(raw);
-  }
-  throw lastErr || new Error(t('gen.genFailed'));
-}
-
-async function genAltgen(apiKey) {
-  const res = await api.altgenGenerate(apiKey, 1);
-  const data = res.data;
-  if (!data || !data.success) {
-    throw new Error((data && data.error && data.error.message) || t('gen.genFailed'));
-  }
-  const acct = data.data && data.data.accounts && data.data.accounts[0];
-  if (!acct) throw new Error(t('gen.noAccount'));
-  return { username: acct.username, password: acct.password, cookie: acct.cookie };
-}
-
 // ── Manual account creation (Generator tab) ────────────────────────────────
-// Completely independent from the BloxGen/Altgen flow above: generates a
+// Manual registration generates a
 // username + password here, then opens the official Roblox signup page with
 // them (plus a random birthday, generated at autofill time by the backend)
 // filled in automatically. Once the account is created, its session is
@@ -7579,6 +6868,20 @@ function manRandomPassword() {
   return a + seps[manRandomInt(seps.length)] + b + seps[manRandomInt(seps.length)] + num + end[manRandomInt(end.length)];
 }
 
+function genReveal(button, visible = button.getAttribute('aria-pressed') !== 'true') {
+  const field = document.getElementById(button.getAttribute('aria-controls'));
+  field.type = visible ? 'text' : 'password';
+  button.setAttribute('aria-pressed',String(visible));
+  button.firstElementChild.textContent = visible ? 'visibility_off' : 'visibility';
+}
+function maskGenerator() {
+  document.querySelectorAll('#page-generator .gen-reveal').forEach(button => genReveal(button,false));
+}
+window.addEventListener('blur', maskGenerator);
+new MutationObserver(() => {
+  if (!document.getElementById('page-generator').classList.contains('active')) maskGenerator();
+}).observe(document.getElementById('page-generator'), { attributes:true, attributeFilter:['class'] });
+
 function manRenderCreds() {
   const userEl = document.getElementById('man-user');
   const passEl = document.getElementById('man-pass');
@@ -7588,7 +6891,7 @@ function manRenderCreds() {
   const addBtn = document.getElementById('man-add-btn');
   if (!_manualCreds || !_manualCreds.username || !_manualCreds.password) return;
   if (userEl) userEl.textContent = _manualCreds.username;
-  if (passEl) passEl.textContent = _manualCreds.password;
+  if (passEl) { maskGenerator(); passEl.value = _manualCreds.password; }
   if (creds) creds.style.display = 'flex';
   if (genBtn) genBtn.style.display = 'none';
   if (regBtn) regBtn.style.display = '';
@@ -7623,8 +6926,9 @@ async function manGen() {
 
 function manCopy(id) {
   const el = document.getElementById(id);
-  if (!el || !el.textContent) { toast(t('gen.man.nothing'), 'err'); return; }
-  navigator.clipboard.writeText(el.textContent).then(() => {
+  const value = id === 'man-pass' ? el?.value : el?.textContent;
+  if (!value) { toast(t('gen.man.nothing'), 'err'); return; }
+  navigator.clipboard.writeText(value).then(() => {
     toast(id === 'man-user' ? t('gen.man.copiedUser') : t('gen.man.copiedPass'), 'ok');
   }).catch(() => {});
 }
@@ -7690,221 +6994,6 @@ async function manAddAccount() {
 function manDiscard() {
   _manualResult = null;
   manSetStatus('hidden', '');
-}
-
-let _genHistory = [];
-let _lastGenData = null;
-let _ghQuery = '';
-let _ghFilter = 'all'; // all | ok | err
-
-const GH_ITEM_H = 36;
-const GH_VISIBLE = 4;
-const GH_BATCH = 40;
-let _ghRendered = 0;
-
-function genHistVisible() {
-  let list = _genHistory;
-  if (_ghQuery) {
-    const q = _ghQuery.toLowerCase();
-    list = list.filter(h => (h.username || '').toLowerCase().includes(q));
-  }
-  if (_ghFilter === 'ok') list = list.filter(h => h.ok);
-  else if (_ghFilter === 'err') list = list.filter(h => !h.ok);
-  return list;
-}
-function toggleGenHistFilter(e) {
-  if (e) e.stopPropagation();
-  document.getElementById('gen-hist-filter-menu')?.classList.toggle('open');
-}
-function setGenHistFilter(f) {
-  _ghFilter = f;
-  document.querySelectorAll('#gen-hist-filter-menu button[data-f]').forEach(b => b.classList.toggle('active', b.dataset.f === f));
-  const lbl = document.getElementById('gen-hist-filter-label');
-  if (lbl) lbl.textContent = t(f === 'ok' ? 'gen.histOk' : f === 'err' ? 'gen.histErr' : 'gen.histAll');
-  document.getElementById('gen-hist-filter-menu')?.classList.remove('open');
-  genRenderHistory();
-}
-function ghTime(ts) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  const p = n => String(n).padStart(2, '0');
-  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
-}
-function ghRowHtml(h, i) {
-  if (h.ok === false) {
-    return '<div class="gen-hist-item err" data-idx="' + i + '">' +
-      '<span class="gh-user"><span class="gh-badge err">' + esc(t('gen.histErr')) + '</span> ' + esc(h.error || t('gen.genFailed')) + (h.key ? ' <span style="color:var(--t3)">· ' + esc(h.key) + '</span>' : '') + '</span>' +
-      '<span class="gh-time">' + esc(ghTime(h.ts)) + '</span>' +
-      '<div class="gh-actions">' +
-        '<button class="btn btn-ghost" onclick="genHistRegen(' + i + ')"><span class="material-icons-round" style="font-size:15px">refresh</span></button>' +
-      '</div></div>';
-  }
-  return '<div class="gen-hist-item" data-idx="' + i + '">' +
-    '<span class="gh-user"><span style="color:var(--t3)">' + esc(t('gen.user')) + '</span> ' + esc(h.username) + '  <span style="color:var(--t3)">' + esc(t('gen.pass')) + '</span> ' + esc(h.password) + (h.key ? ' <span style="color:var(--t3)">· ' + esc(h.key) + '</span>' : '') + '</span>' +
-    '<span class="gh-time">' + esc(ghTime(h.ts)) + '</span>' +
-    '<div class="gh-actions">' +
-      '<button class="btn btn-ghost" onclick="genHistCopy(' + i + ')"><span class="material-icons-round" style="font-size:15px">content_copy</span></button>' +
-      '<button class="btn btn-ghost" onclick="genHistAdd(' + i + ')"><span class="material-icons-round" style="font-size:15px">person_add</span></button>' +
-      '<button class="btn btn-ghost" onclick="genHistRegen(' + i + ')"><span class="material-icons-round" style="font-size:15px">refresh</span></button>' +
-    '</div></div>';
-}
-
-function genRenderHistory() {
-  const list = document.getElementById('gen-history-list');
-  const sc = document.getElementById('gen-history-sc');
-  if (!list || !sc) return;
-  _ghQuery = (document.getElementById('gen-hist-search')?.value || '').trim().toLowerCase();
-  const vis = genHistVisible();
-  if (vis.length === 0) {
-    sc.style.display = 'none';
-    list.innerHTML = '';
-    list.style.maxHeight = '';
-    _ghRendered = 0;
-    return;
-  }
-  sc.style.display = '';
-  if (vis.length > GH_VISIBLE) {
-    list.style.maxHeight = (GH_ITEM_H * GH_VISIBLE) + 'px';
-  } else {
-    list.style.maxHeight = '';
-  }
-  _ghRendered = 0;
-  list.innerHTML = '';
-  _ghAppendBatch(list);
-  list.onscroll = () => {
-    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 20) _ghAppendBatch(list);
-  };
-}
-
-function _ghAppendBatch(list) {
-  const vis = genHistVisible();
-  const end = Math.min(_ghRendered + GH_BATCH, vis.length);
-  if (_ghRendered >= end) return;
-  const frag = document.createDocumentFragment();
-  for (let i = _ghRendered; i < end; i++) {
-    const row = document.createElement('div');
-    row.innerHTML = ghRowHtml(vis[i], i);
-    frag.appendChild(row.firstChild);
-  }
-  list.appendChild(frag);
-  _ghRendered = end;
-}
-
-function _ghPrepend() {
-  const list = document.getElementById('gen-history-list');
-  const sc = document.getElementById('gen-history-sc');
-  if (!list || !sc) return;
-  sc.style.display = '';
-  if (genHistVisible().length > GH_VISIBLE) list.style.maxHeight = (GH_ITEM_H * GH_VISIBLE) + 'px';
-  // Re-index existing rows so their onclick indices stay correct
-  list.querySelectorAll('.gen-hist-item').forEach(row => {
-    const old = +row.dataset.idx;
-    const ni = old + 1;
-    row.dataset.idx = ni;
-    row.querySelectorAll('button').forEach(b => {
-      const on = b.getAttribute('onclick');
-      if (on) b.setAttribute('onclick', on.replace(/\(\d+\)/g, '(' + ni + ')'));
-    });
-  });
-  _ghRendered++;
-  const h = genHistVisible()[0];
-  if (!h) return;
-  const row = document.createElement('div');
-  row.innerHTML = ghRowHtml(h, 0);
-  list.insertBefore(row.firstChild, list.firstChild);
-  list.scrollTop = 0;
-}
-
-function genHistCopy(i) {
-  const h = genHistVisible()[i];
-  if (!h || !h.username) return;
-  navigator.clipboard.writeText(h.username + ':' + h.password).then(() => toast(t('gen.copied', { u: h.username }), 'ok'));
-}
-
-async function genHistAdd(i) {
-  const h = genHistVisible()[i];
-  if (!h || !h.cookie) { toast(t('gen.noCookie'), 'err'); return; }
-  try {
-    const res = await api.validateCookie(h.cookie);
-    if (!res || !res.username) { toast(t('gen.cookieInvalid'), 'err'); return; }
-    const password = h.password || '';
-    const a = await api.addAccount({ username: res.username, userId: res.userId, cookie: h.cookie, gameTarget: '', nickname: '', password });
-    if (a) { accounts.push(a); render(); toast(t('gen.added', { user: res.username }), 'ok'); }
-  } catch(e) { toast(t('acct.addFailed', { msg: e.message }), 'err'); }
-}
-
-// Switches to a saved key of the given provider prefix (BLOX-/MG_) when the
-// active one doesn't match. Returns false when no such key exists.
-function genEnsureProvider(prefix) {
-  const cur = (document.getElementById('gen-apikey').value || '').trim();
-  if (cur.startsWith(prefix)) return true;
-  const found = _genKeys.find(k => (k.key || '').trim().startsWith(prefix));
-  if (!found) return false;
-  genSelectKey(found.id);
-  return true;
-}
-
-// Re-runs the same provider + account type as the stored generation.
-function genHistRegen(i) {
-  const h = genHistVisible()[i];
-  if (!h) return;
-  if (h.provider === 'altgen') {
-    if (!genEnsureProvider('MG_')) { toast(t('gen.needAltgenKey'), 'err'); return; }
-  } else if (h.provider === 'bloxgen') {
-    if (!genEnsureProvider('BLOX-')) { toast(t('gen.needBloxgenKey'), 'err'); return; }
-    if (h.type && GEN_TYPE_I18N[h.type]) genSetType(h.type, null, null);
-  }
-  genCombo();
-}
-
-async function genAddToAccounts() {
-  if (!_lastGenData || !_lastGenData.cookie) { toast(t('gen.noCookie'), 'err'); return; }
-  const btn = document.getElementById('gen-add-btn');
-  if (btn) { btn.disabled = true; }
-  try {
-    const res = await api.validateCookie(_lastGenData.cookie);
-    if (!res || !res.username) { toast(t('gen.cookieInvalid'), 'err'); if(btn)btn.disabled=false; return; }
-    const password = _lastGenData.password || '';
-    const a = await api.addAccount({ username: res.username, userId: res.userId, cookie: _lastGenData.cookie, gameTarget: '', nickname: '', password });
-    if (a) { accounts.push(a); render(); toast(t('gen.added', { user: res.username }), 'ok'); }
-    if(btn)btn.disabled=false;
-  } catch(e) { toast(t('common.failed', { msg: e.message }), 'err'); if(btn)btn.disabled=false; }
-}
-
-// Tracked so a Generate right after Clear can wait for the clear's write to land first.
-let _genClearPromise = null;
-async function genClearHistory() {
-  _genHistory = [];
-  _lastGenData = null;
-  genRenderHistory();
-  toast(t('gen.histCleared'), 'ok');
-  _genClearPromise = api.clearGenHistory().catch(() => {});
-  await _genClearPromise;
-  _genClearPromise = null;
-}
-
-function genDetailsCopy() {
-  const details = document.getElementById('gen-details');
-  const text = details ? details.innerText.replace('copy', '').trim() : '';
-  if (!text) { toast(t('gen.noDetails'), 'err'); return; }
-  const btn = document.getElementById('gen-details-copy-btn');
-  navigator.clipboard.writeText(text).then(() => {
-    if (btn) { const s = btn.querySelector('span:last-child'); if(s){s.textContent='done'; setTimeout(()=>{s.textContent='details';},1500);} }
-    toast(t('gen.detailsCopied'), 'ok');
-  });
-}
-
-function genCopy() {
-  const val = document.getElementById('gen-output').value;
-  if (!val) { toast(t('gen.nothingToCopy'), 'err'); return; }
-  const btn = document.getElementById('gen-copy-btn');
-  navigator.clipboard.writeText(val).then(() => {
-    if (btn) {
-      const icon = btn.querySelector('.material-icons-round');
-      if (icon) { icon.textContent = 'check'; setTimeout(() => { icon.textContent = 'content_copy'; }, 1500); }
-    }
-    toast(t('gen.copiedClip'), 'ok');
-  });
 }
 
 // ── Tracking (timed screenshots -> Discord webhook) ─────────────────────────
@@ -8173,67 +7262,6 @@ function saveRegionPicker() {
     renderRegionBoxes();
   });
 })();
-
-// ── Auto-update ─────────────────────────────────────────────────────────────
-// Uses tauri-plugin-updater (see tauri-bridge.js + UPDATING.md). Checks at
-// startup; shows a modal when a newer version is hosted. The web build stubs
-// these calls out (api.checkForUpdates resolves null there).
-let _updateAvailable = null;
-let _updateChecking = false;
-
-async function checkForUpdates(manual) {
-  if (!api.checkForUpdates || _updateChecking) return;
-  _updateChecking = true;
-  const btn = document.getElementById('btn-check-updates');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<div class="spin"></div>' + esc(t('update.checking')); }
-  try {
-    const u = await api.checkForUpdates();
-    if (u && u.version) {
-      _updateAvailable = u;
-      logEntry('info', 'system', 'Update available: v' + u.version + (u.body ? ' — ' + u.body.split('\n')[0] : ''), { version: u.version });
-      openUpdateModal();
-    } else {
-      _updateAvailable = null;
-      if (manual) toast(t('update.uptodate'), 'ok');
-    }
-  } catch (e) {
-    if (manual) toast(t('update.checkFailed', { err: (e && e.message) || e }), 'err');
-  } finally {
-    _updateChecking = false;
-    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">system_update_alt</span>' + esc(t('update.check')); }
-  }
-}
-
-function openUpdateModal() {
-  if (!_updateAvailable) return;
-  const u = _updateAvailable;
-  const desc = document.getElementById('update-desc');
-  if (desc) desc.textContent = t('update.downloadPrompt', { v: u.version });
-  const notes = document.getElementById('update-notes');
-  if (notes) {
-    if (u.body) { notes.style.display = ''; notes.textContent = u.body; }
-    else notes.style.display = 'none';
-  }
-  const st = document.getElementById('update-status');
-  if (st) { st.className = 'mst hidden'; st.innerHTML = ''; }
-  const btn = document.getElementById('btn-update-install');
-  if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">download</span>' + esc(t('update.install')); }
-  openModal('m-update');
-}
-
-async function installUpdate() {
-  if (!_updateAvailable || !api.installUpdate) return;
-  const btn = document.getElementById('btn-update-install');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<div class="spin"></div>' + esc(t('update.downloading')); }
-  try {
-    await api.installUpdate(_updateAvailable);
-    // Success: the installer relaunches the app (NSIS). Nothing else to do.
-  } catch (e) {
-    const st = document.getElementById('update-status');
-    if (st) { st.className = 'mst err'; st.innerHTML = '<span class="material-icons-round">error_outline</span>' + esc(t('update.failed', { msg: (e && e.message) || e })); }
-    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">download</span>' + esc(t('update.install')); }
-  }
-}
 
 // ── Exploits page (WEAO directory) ────────────────────────────────────────
 let _exploits = null;

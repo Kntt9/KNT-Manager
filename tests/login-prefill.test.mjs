@@ -35,7 +35,7 @@ test('username is trimmed, password is passed through untouched', () => {
 test('the login dialog never logs the password and drops it before waiting', () => {
   const launch = source.slice(
     source.indexOf('async function startBrowserLogin('),
-    source.indexOf('async function addByCookie(')
+    source.indexOf('function cancelLogin(')
   );
   assert.match(launch, /api\.openLogin\(creds\)/, 'the typed credentials reach the backend');
   assert.doesNotMatch(launch, /console\.|logEntry\(|toast\(/, 'no credential may reach a log or toast');
@@ -45,8 +45,9 @@ test('the login dialog never logs the password and drops it before waiting', () 
   assert.ok(waited > wiped, 'the password is gone before the up-to-5-minute wait');
 });
 
-test('the add-account dialog offers all three methods as tabs', () => {
-  for (const tab of ['browser', 'password', 'cookie']) {
+test('the add-account dialog supports Roblox login without session import', () => {
+  assert.ok(!html.includes('data-login-tab="cookie"'));
+  for (const tab of ['browser', 'password']) {
     assert.ok(html.includes(`data-login-tab="${tab}"`), `tab ${tab}`);
     assert.ok(html.includes(`id="login-panel-${tab}"`), `panel ${tab}`);
   }

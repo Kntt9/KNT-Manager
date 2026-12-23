@@ -33,14 +33,14 @@ test('web relay serves its local page without permissive CORS', async () => {
 });
 
 test('malformed JSON returns 400 and the process stays alive', async () => {
-  const response = await fetch(base + '/api/altgen', { method: 'POST', body: '{bad' });
+  const response = await fetch(base + '/api/follow-user', { method: 'POST', body: '{bad' });
   assert.equal(response.status, 400);
   assert.match((await response.json()).error, /JSON/);
   assert.equal((await fetch(base)).status, 200);
 });
 
 test('oversized request is rejected before parsing or calling an upstream', async () => {
-  const response = await fetch(base + '/api/altgen', { method: 'POST', body: 'x'.repeat(65537) });
+  const response = await fetch(base + '/api/follow-user', { method: 'POST', body: 'x'.repeat(65537) });
   assert.equal(response.status, 413);
   assert.equal((await fetch(base)).status, 200);
 });

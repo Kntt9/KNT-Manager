@@ -12,6 +12,7 @@ mod persistence;
 mod record_crypto;
 mod key_change;
 mod layout;
+mod metrics;
 mod login;
 mod native;
 mod paths;
@@ -32,10 +33,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        // Auto-update: checks the hosted latest-version.json on startup and
-        // downloads/installs the NSIS updater artifact (see tauri.conf.json
-        // plugins.updater + UPDATING.md for the release flow).
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Resolve interrupted key changes before reading settings/ciphertext.
             { let _guard = persistence::data_guard()?; settings::try_load_settings()?; }
@@ -180,8 +177,6 @@ pub fn run() {
             commands::accounts_reorder,
             commands::packages_load,
             commands::packages_save,
-            commands::genhistory_read,
-            commands::genhistory_write,
             commands::genhistory_clear,
             commands::fflag_read,
             commands::fflag_write,
@@ -197,6 +192,7 @@ pub fn run() {
             commands::roblox_home_ids,
             commands::roblox_kill_home,
             commands::roblox_arrange_windows,
+        metrics::instance_metrics,
         commands::roblox_layout,
             commands::roblox_sync_instances,
             commands::roblox_trim_memory,
@@ -204,10 +200,10 @@ pub fn run() {
             commands::roblox_set_account_priority,
             commands::roblox_get_game_name,
             commands::roblox_get_json,
+            commands::server_portraits,
             commands::roblox_get_json_auth,
             commands::weao_get_exploits,
             commands::roblox_follow_user,
-            commands::altgen_generate,
             commands::roblox_launch,
             commands::roblox_launch_cancel,
             commands::roblox_open_login,
@@ -225,6 +221,9 @@ pub fn run() {
             commands::backup_delete,
             commands::backup_restore_path,
             commands::backup_auto_password,
+            commands::background_pick,
+            commands::background_read,
+            commands::background_clear,
             commands::open_signup,
         ])
         .build(tauri::generate_context!())

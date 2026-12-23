@@ -344,7 +344,7 @@ mod sys {
 
 /// A client's working set in MB, if it can be read.
 #[cfg(windows)]
-fn working_set_mb(pid: u32) -> Option<u64> {
+pub(crate) fn working_set_mb(pid: u32) -> Option<u64> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
@@ -376,7 +376,7 @@ fn working_set_mb(pid: u32) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-fn working_set_mb(_pid: u32) -> Option<u64> {
+pub(crate) fn working_set_mb(_pid: u32) -> Option<u64> {
     None
 }
 

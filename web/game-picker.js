@@ -88,6 +88,7 @@ function showGamePicker(context) {
   overlay.querySelector('.game-picker-hint').textContent=t(context.groupId ? 'rework.pickerGroupHint' : 'rework.pickerHint');
   document.getElementById('game-picker-search').value='';
   document.getElementById('game-picker-target').value=_gamePicker.target;
+  Hub.savedSelect(document.getElementById('game-picker-target'));
   updateGamePickerSelection(); openModal('m-game-picker'); loadGamePicker();
 }
 async function loadGamePicker() {

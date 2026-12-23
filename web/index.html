@@ -2,12 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://*.rbxcdn.com https://*.roblox.com; connect-src 'self' https://*.roblox.com https://core.bloxgen.net https://api.altgen.me https://discord.com; object-src 'none'; base-uri 'self'; frame-src 'none'"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://*.rbxcdn.com https://*.roblox.com; connect-src 'self' https://*.roblox.com https://discord.com; object-src 'none'; base-uri 'self'; frame-src 'none'"/>
 <title>KNT Manager</title>
 <link rel="stylesheet" href="assets/fonts/fonts.css"/>
 <link rel="stylesheet" href="styles.css"/>
 <link rel="stylesheet" href="graphite.css"/>
 <link rel="stylesheet" href="workspace.css"/>
+<link rel="stylesheet" href="assets/studio.css"/>
+<link rel="stylesheet" href="assets/v3.css"/>
+<link rel="stylesheet" href="assets/polish.css"/>
+<link rel="stylesheet" href="assets/hub.css"/>
+<link rel="stylesheet" href="assets/generator.css"/>
 <style>
 /* Boot cover: first paint, before styles.css/fonts/JS. Hides the empty app
    shell and stays up behind the encryption lock screen until content is ready. */
@@ -21,13 +26,15 @@
 </head>
 <body class="theme-graphite">
 <div id="boot-cover"><div class="boot-inner"><div class="boot-logo">KNT Manager</div><div class="boot-spin"></div></div></div>
+<div id="app-bg" aria-hidden="true"><div class="app-bg-photo" id="app-bg-photo"></div></div>
 <div id="titlebar">
   <div class="tb-brand">
-    <div class="tb-name">KNT Manager</div>
+    <div class="tb-name">KNT Manager</div><b class="v-version">3.0</b>
     <span class="tb-version" id="tb-roblox-ver">-</span>
     <span class="tb-running" id="tb-running" data-i18n-title="nav.runningTitle" title="Roblox instances launched by KNT Manager and still running" style="display:none"></span>
   </div>
   <div class="tb-drag"></div>
+  <button class="tb-btn" id="v-bell" data-i18n-title="v3.alerts" data-i18n-aria="v3.alerts"><span class="material-icons-round">notifications</span><b hidden></b></button>
   <button class="tb-btn" id="discord-btn" onclick="openDiscord()" data-i18n-aria="nav.discordAria" aria-label="Join our Discord" style="-webkit-app-region:no-drag">
     <svg width="15" height="15" viewBox="0 0 127.14 96.36" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
       <path d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z"/>
@@ -46,36 +53,48 @@
   <span class="material-icons-round web-banner-ic">public</span>
   <div class="web-banner-text">
     <b>KNT Manager Web</b> — versão de demonstração no navegador: os dados ficam salvos aqui no seu navegador (localStorage) e o launch do Roblox é simulado.
-    As APIs da Roblox (Charts, validação de cookie, Altgen) funcionam 100% com o servidor local: <code>node web/server.mjs</code>
+    As APIs da Roblox (Charts, validação de cookie) funcionam 100% com o servidor local: <code>node web/server.mjs</code>
   </div>
   <button class="web-banner-x" onclick="this.closest('#web-banner').remove()" aria-label="Dismiss">&times;</button>
 </div>
 
 <div id="layout">
-  <nav id="sidebar" aria-label="Navigation">
-    <div class="sidebar-brand"><div class="sidebar-mark" aria-hidden="true">KNT</div><div><strong>KNT Manager</strong><small data-i18n="ui.brandSub">Account workspace</small></div></div>
-    <div class="sidebar-navigation">
-    <button class="nav-item active" id="nav-accounts" onclick="goTo('accounts')">
-      <span class="material-icons-round">manage_accounts</span><span data-i18n="nav.accounts">Accounts</span>
+  <nav id="sidebar" aria-label="Navigation" data-i18n-aria="nav.navigation">
+    <div class="rail-head">
+      <button id="jump-open" aria-haspopup="dialog" aria-controls="m-jump" aria-keyshortcuts="Control+k" data-i18n-aria="nav.query">
+        <span class="material-icons-round">search</span><span data-i18n="nav.find">Search</span><kbd>Ctrl K</kbd>
+      </button>
+      <button id="rail-toggle" aria-expanded="true" aria-controls="rail-links" data-i18n-title="nav.collapse" data-i18n-aria="nav.collapse">
+        <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16 M16 9l-3 3 3 3"/></svg>
+      </button>
+    </div>
+    <div class="sidebar-navigation" id="rail-links">
+      <div class="section-caption" data-i18n="nav.secManage">Manage</div>
+      <button class="nav-item" id="nav-dashboard" onclick="goTo('dashboard')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h7v9H3z M14 4h7v5h-7z M3 17h7v3H3z M14 13h7v7h-7z"/></svg><span data-i18n="nav.dashboard">Dashboard</span>
     </button>
-<button class="nav-item" id="nav-packages" onclick="goTo('packages')">
-      <span class="material-icons-round">inventory_2</span><span data-i18n="nav.groups">Groups</span>
+      <button class="nav-item active" id="nav-accounts" onclick="goTo('accounts')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-2a5 5 0 0 0-5-5H8a5 5 0 0 0-5 5v2 M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M16 4a4 4 0 0 1 0 7 M18 15q3 1 3 5"/></svg><span data-i18n="nav.accounts">Accounts</span>
     </button>
-<button class="nav-item" id="nav-charts" onclick="goTo('charts')"><span class="material-icons-round">videogame_asset</span><span data-i18n="nav.charts">Games</span></button>
-<button class="nav-item" id="nav-mixer" onclick="goTo('mixer')">
-      <span class="material-icons-round">graphic_eq</span><span data-i18n="nav.mixer">Mixer</span>
+      <button class="nav-item" id="nav-packages" onclick="goTo('packages')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z M3 10h18"/></svg><span data-i18n="nav.groups">Groups</span>
     </button>
-<button class="nav-item" id="nav-history" onclick="goTo('history')">
-      <span class="material-icons-round">history</span><span data-i18n="nav.history">History</span>
+      <button class="nav-item" id="nav-charts" onclick="goTo('charts')"><svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8q4 0 5 7l1 5q-1 4-6-1H8q-5 5-6 1l1-5Q4 6 8 6Z M6 12h4 M8 10v4 M15 13h.3 M18 11h.3"/></svg><span data-i18n="nav.charts">Games</span></button>
+      <button class="nav-item" id="nav-mixer" onclick="goTo('mixer')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v4m0 4v8M12 4v9m0 4v3M19 4v2m0 4v10 M3 10h4v2H3z M10 14h4v2h-4z M17 7h4v2h-4z"/></svg><span data-i18n="nav.mixer">Mixer</span>
     </button>
-    <div class="sidebar-separator"></div>
-    <button class="nav-item" id="nav-settings" onclick="goTo('settings')">
-      <span class="material-icons-round">settings</span><span data-i18n="nav.settings">Settings</span>
+      <div class="section-caption" data-i18n="nav.activity">Activity</div>
+      <button class="nav-item" id="nav-history" onclick="goTo('history')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5 M3 10a9 9 0 1 1 1 7 M12 7v5l3 2"/></svg><span data-i18n="nav.history">History</span>
     </button>
-<button class="nav-item" id="nav-logs" onclick="goTo('logs')">
-      <span class="material-icons-round">terminal</span><span data-i18n="nav.logs">Logs</span>
+      <button class="nav-item" id="nav-logs" onclick="goTo('logs')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2Z M7 9l3 3-3 3 M13 15h4"/></svg><span data-i18n="nav.logs">Logs</span>
     </button>
-    <button class="nav-item" id="nav-tools" onclick="goTo('tools')"><span class="material-icons-round">construction</span><span data-i18n="layout.tools">Tools</span></button>
+      <div class="section-caption" data-i18n="nav.secApp">App</div>
+      <button class="nav-item" id="nav-tools" onclick="goTo('tools')"><svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18v10q0 2-2 2H5q-2 0-2-2z M8 9V6q0-2 2-2h4q2 0 2 2v3 M3 13h18 M10 13v2h4v-2"/></svg><span data-i18n="layout.tools">Tools</span></button>
+      <button class="nav-item" id="nav-settings" onclick="goTo('settings')">
+      <svg class="nav-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4l1-2h4l1 2 2 1 2-.1 2 3-1 2v4l1 2-2 3-2-.1-2 1-1 2h-4l-1-2-2-1-2 .1-2-3 1-2v-4L3 8l2-3 2 .1z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></svg><span data-i18n="nav.settings">Settings</span>
+    </button>
     </div>
     <div class="nav-spacer"></div>
     <button class="btn btn-danger kill-roblox-btn" id="nav-kill" onclick="mixKillAll(this)">
@@ -83,9 +102,9 @@
     </button>
     <div class="sb-afk" data-i18n-title="nav.antiAfkTip" title="Keep instances past the 20-minute idle kick">
       <span class="sb-afk-label"><span class="material-icons-round">bolt</span><span data-i18n="nav.antiAfk">Anti-AFK</span></span>
-      <label class="toggle"><input type="checkbox" id="sb-antiafk" onchange="toggleAntiAfk('sb')"/><span class="toggle-trk"></span></label>
+      <label class="toggle"><input type="checkbox" id="sb-antiafk" data-i18n-aria="nav.antiAfk" onchange="toggleAntiAfk('sb')"/><span class="toggle-trk"></span></label>
     </div>
-    <div class="sb-saved">
+    <div class="sb-saved" tabindex="0">
       <span class="material-icons-round">dns</span>
       <div class="sb-saved-text">
         <div class="sb-saved-main" id="sb-saved-count">0 accounts saved</div>
@@ -96,11 +115,7 @@
   </nav>
   <main id="main">
     <div class="page-container">
-<div class="page" id="page-tools"><div class="ph"><div><div class="ph-title" data-i18n="layout.tools">Tools</div><div class="ph-sub" data-i18n="layout.toolsSubtitle">More workspaces and app information</div></div></div><div class="tools-workspace"><button class="nav-item tool-link" id="nav-dashboard" onclick="goTo('dashboard')">
-      <span class="material-icons-round">dashboard</span><span data-i18n="nav.dashboard">Dashboard</span>
-    <small data-i18n="layout.toolHint.dashboard"></small><span class="material-icons-round tool-arrow" aria-hidden="true">arrow_forward</span></button>
-
-<button class="nav-item tool-link" id="nav-generator" onclick="goTo('generator')">
+<div class="page" id="page-tools"><div class="ph"><div><div class="ph-title" data-i18n="layout.tools">Tools</div><div class="ph-sub" data-i18n="layout.toolsSubtitle">More workspaces and app information</div></div></div><div class="tools-workspace"><button class="nav-item tool-link" id="nav-generator" onclick="goTo('generator')">
       <span class="material-icons-round">shuffle</span><span data-i18n="nav.generator">Generator</span>
     <small data-i18n="layout.toolHint.generator"></small><span class="material-icons-round tool-arrow" aria-hidden="true">arrow_forward</span></button>
 <button class="nav-item tool-link" id="nav-tracking" onclick="goTo('tracking')">
@@ -119,10 +134,16 @@
             <div class="ph-title"><span class="material-icons-round" style="font-size:19px;color:var(--ac)">dashboard</span><span data-i18n="dash.title">Dashboard</span></div>
             <div class="ph-sub" id="dash-sub">—</div>
           </div>
-          <div class="ph-actions">
+          <div class="ph-actions"><span id="monitor-state"></span>
           </div>
         </div>
         <div class="sw">
+          <div id="monitor-totals">
+            <button onclick="goTo('accounts');setAcctFilter('all')"></button>
+            <button onclick="goTo('accounts');setAcctFilter('running')"></button>
+            <div></div><div></div>
+          </div>
+          <div id="v-monitor"></div>
           <div class="dash-grid" id="dash-stats"></div>
           <div class="dash-cols">
             <div class="sc">
@@ -133,11 +154,12 @@
               <div class="sc-head" data-i18n="dash.cats">Accounts by category</div>
               <div class="dash-panel" id="dash-cats"></div>
             </div>
+            <div class="sc">
+              <div class="sc-head" data-i18n="dash.activity">Activity</div>
+              <div class="dash-panel" id="dash-activity"></div>
+            </div>
           </div>
-          <div class="sc">
-            <div class="sc-head" data-i18n="dash.activity">Activity</div>
-            <div class="dash-panel" id="dash-activity"></div>
-          </div>
+
         </div>
       </div>
       <!-- accounts workspace: continuous table + selected group -->
@@ -145,11 +167,10 @@
         <div class="ph"><div><div class="ph-title" data-i18n="layout.yourAccounts">Your accounts</div><div class="ph-sub" data-i18n="layout.accountSubtitle">Accounts, groups and destinations in one workspace.</div></div><div class="workspace-summary"><strong id="acct-sub">0 accounts</strong><small id="account-summary"></small></div></div>
         <div class="account-workspace">
           <section id="accounts-main" class="accounts-main">
-            <div class="account-toolbar"><div class="search"><span class="material-icons-round" aria-hidden="true">search</span><input id="acct-search" data-i18n-ph="accounts.searchPh" data-i18n-aria="accounts.searchPh" oninput="onAcctSearch(this.value)"/></div><div class="account-filters"><button class="account-filter" data-account-filter="all" onclick="setAcctFilter('all')"><span data-i18n="accounts.all"></span><b>0</b></button><button class="account-filter" data-account-filter="running" onclick="setAcctFilter('running')"><span data-i18n="ui.running"></span><b>0</b></button><button class="account-filter" data-account-filter="idle" onclick="setAcctFilter('idle')"><span data-i18n="ui.stopped"></span><b>0</b></button><button class="account-filter" data-account-filter="waiting" onclick="setAcctFilter('waiting')"><span data-i18n="ui.queue"></span><b>0</b></button></div><button class="btn btn-primary" id="acct-add-btn" onclick="openLogin()"><span class="material-icons-round">add</span><span data-i18n="accounts.addAccount">Add account</span></button></div>
+            <div class="account-toolbar"><div class="search"><span class="material-icons-round" aria-hidden="true">search</span><input id="acct-search" data-i18n-ph="accounts.searchPh" data-i18n-aria="accounts.searchPh" oninput="onAcctSearch(this.value)"/></div><div class="account-filters"><button class="account-filter" data-account-filter="all" onclick="setAcctFilter('all')"><i class="material-icons-round" aria-hidden="true">people_alt</i><span data-i18n="accounts.all"></span><b>0</b></button><button class="account-filter" data-account-filter="running" onclick="setAcctFilter('running')"><i class="material-icons-round" aria-hidden="true">sports_esports</i><span data-i18n="ui.running"></span><b>0</b></button><button class="account-filter" data-account-filter="idle" onclick="setAcctFilter('idle')"><i class="material-icons-round" aria-hidden="true">pause_circle_outline</i><span data-i18n="ui.stopped"></span><b>0</b></button><button class="account-filter" data-account-filter="waiting" onclick="setAcctFilter('waiting')"><i class="material-icons-round" aria-hidden="true">schedule</i><span data-i18n="ui.queue"></span><b>0</b></button></div><button class="btn btn-primary" id="acct-add-btn" onclick="openLogin()"><span class="material-icons-round">add</span><span data-i18n="accounts.addAccount">Add account</span></button></div>
             <div class="account-options"><div class="category-control"><span class="material-icons-round" aria-hidden="true">label</span><select id="account-category-filter" onchange="workspaceCategory(this.value)" data-i18n-aria="accounts.category" aria-label="Category"></select><button class="btn btn-ghost" id="launch-category" onclick="workspaceLaunchCategory()" hidden data-i18n="folders.launch">Launch category</button></div><div class="account-option-actions"><button class="vt layout-vt" id="layout-btn" onclick="openAutoLayout()" aria-pressed="false" title="Line up your running windows on this screen"><span class="material-icons-round" id="layout-icon">grid_view</span><span id="layout-label">Auto layout</span></button><div class="view-toggle">
-              <button class="vt active" id="vt-grid" onclick="setAcctView('grid')"><span class="material-icons-round">grid_view</span></button>
-              <button class="vt" id="vt-list" onclick="setAcctView('list')"><span class="material-icons-round">view_list</span></button>
-              <button class="vt" id="vt-compact" onclick="setAcctView('compact')" data-i18n-title="accounts.compactTip" title="Compact cards"><span class="material-icons-round">density_small</span></button>
+              <button class="vt active" id="vt-grid" data-i18n-title="ui.gridView" data-i18n-aria="ui.gridView" onclick="setAcctView('grid')"><span class="material-icons-round">grid_view</span></button>
+              <button class="vt" id="vt-list" data-i18n-title="ui.listView" data-i18n-aria="ui.listView" onclick="setAcctView('list')"><span class="material-icons-round">view_list</span></button>
             </div><details class="workspace-more"><summary data-i18n="layout.moreActions">More actions</summary><div class="workspace-more-panel"><div class="filter-wrap">
               <button class="btn-out" id="filter-btn" onclick="toggleFilterMenu(event)"><span class="material-icons-round">filter_list</span><span data-i18n="accounts.filter">Filter</span></button>
               <div class="filter-menu" id="filter-menu">
@@ -177,7 +198,7 @@
             </button></div></details></div></div>
             <div class="grid-wrap account-table-scroll"><div id="account-table" role="table" data-i18n-aria="accounts.title" aria-label="Accounts"><div class="account-table-head" role="row"><div role="columnheader"><input id="account-select-all" type="checkbox" onchange="workspaceSelectAll(this)" data-i18n-aria="groups.selectAll" aria-label="Select all"/></div><div role="columnheader" data-i18n="layout.account">Account</div><div role="columnheader" data-i18n="layout.group">Group</div><div role="columnheader" data-i18n="layout.status">Status</div><div role="columnheader" data-i18n="ui.destination">Destination</div><div role="columnheader" data-i18n="layout.actions">Actions</div></div><div class="grid" id="grid"></div><div class="empty" id="empty" style="display:none"><span class="material-icons-round">account_circle</span><div class="empty-title" data-i18n="accounts.emptyTitle">No accounts</div><div class="empty-sub" data-i18n="accounts.emptySub">Add your first account.</div><button class="btn btn-primary" onclick="openLogin()" data-i18n="accounts.addAccount">Add account</button></div></div></div>
           </section>
-          <aside class="group-inspector" id="account-group-panel" data-i18n-aria="ui.groupPanel" aria-label="Group workspace"></aside>
+          <aside class="group-inspector" id="account-group-panel" data-i18n-aria="nav.groups" aria-label="Group workspace"></aside>
         </div>
       </div>
       <!-- packages page -->
@@ -198,6 +219,7 @@
                 <button data-f="pinned" onclick="setPkgFilter('pinned')" data-i18n="groups.filterPinned">Pinned</button>
               </div>
             </div>
+            <button class="btn-out" id="v-spaces"><span class="material-icons-round">dashboard_customize</span><span data-i18n="v3.space">Workspaces</span></button>
             <button class="btn-out" onclick="togglePkgSort()" id="pkg-sort-btn" data-i18n-title="groups.sortTip" title="Toggle sort: manual / alphabetical">
               <span class="material-icons-round">sort</span>
             </button>
@@ -221,6 +243,7 @@
       </div>
       <!-- charts page -->
       <div class="page" id="page-charts">
+        <section id="game-view" hidden></section>
         <div class="ph" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
           <div>
             <div class="ph-title" data-i18n="charts.title">Games</div>
@@ -235,6 +258,8 @@
           <button class="tab-btn active" id="ctab-popular" onclick="switchChartTab('popular')" data-i18n="charts.topPlaying">Top Playing Now</button>
           <button class="tab-btn" id="ctab-trending" onclick="switchChartTab('trending')" data-i18n="charts.topRated">Top Rated</button>
           <button class="tab-btn" id="ctab-favorited" onclick="switchChartTab('favorited')" data-i18n="charts.topEarning">Top Earning</button>
+          <button class="tab-btn" id="ctab-stars" onclick="switchChartTab('stars')" data-i18n="hub.stars">Favorites</button>
+          <button class="tab-btn" id="ctab-recent" onclick="switchChartTab('recent')" data-i18n="hub.recent">Recent</button>
           <button class="tab-btn" id="ctab-private" onclick="switchChartTab('private')" data-i18n="charts.private">Private servers</button>
         </div>
         <div class="chart-search-wrap" style="padding:0 18px 8px">
@@ -254,15 +279,7 @@
             <div class="empty-title" data-i18n="charts.emptyTitle">Couldn't load games</div>
             <div class="empty-sub" data-i18n="charts.emptySub">Check your connection and press Refresh.</div>
           </div>
-          <div id="charts-private" style="display:none;padding:0 18px 18px">
-            <div class="modal-sub" style="margin:4px 0 12px" data-i18n="priv.desc">Save private/VIP server links here. Roblox doesn't list other people's private servers, so paste the link once and join in one click.</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-              <input type="text" id="priv-name" class="sr-input" data-i18n-ph="priv.namePh" data-i18n-aria="priv.namePh" placeholder="Name, e.g. farm do grupo" aria-label="Server name" style="flex:1;min-width:140px;width:auto" maxlength="40"/>
-              <input type="text" id="priv-link" class="sr-input" data-i18n-ph="priv.linkPh" data-i18n-aria="priv.linkPh" placeholder="Private server link…" aria-label="Private server link" style="flex:2;min-width:180px;width:auto" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')privAdd()"/>
-              <button class="btn btn-primary btn-sm" onclick="privAdd()"><span class="material-icons-round">add</span><span data-i18n="priv.add">Save</span></button>
-            </div>
-            <div id="priv-list"></div>
-          </div>
+          <div id="charts-private" style="display:none"></div>
         </div>
         </div>
       </div>
@@ -338,109 +355,15 @@
       <div class="page" id="page-generator" style="overflow-y:auto">
         <div class="ph">
           <div class="ph-title" data-i18n="gen.title">Generator</div>
-          <div class="ph-sub" data-i18n="gen.sub">Generate a Roblox alt via BloxGen or Altgen API</div>
+          <div class="ph-sub" data-i18n="gen.sub">Manual signup with Roblox</div>
         </div>
         <div class="sw">
-          <!-- ══ Section 1: automatic generator (paid APIs) ══ -->
-          <div class="sc gen-sec">
-            <div class="sc-head"><span class="material-icons-round">bolt</span><span data-i18n="gen.autoHead">Automatic generator</span></div>
-            <div class="sr" id="gen-keys-row">
-              <div class="sr-left"><div class="sr-label" data-i18n="gen.keyProfile">Active key</div><div class="sr-desc" id="gen-cooldown-label"></div></div>
-              <select id="gen-key-select" class="srv-select" onchange="genSelectKey(this.value)" style="flex:1;width:auto" aria-label="Active API key"></select>
-              <button class="btn btn-ghost" style="font-size:12px;height:40px;padding:0 12px;flex-shrink:0" onclick="genAddKey()" data-i18n-title="gen.keyAdd" title="Add API key">
-                <span class="material-icons-round" style="font-size:15px">add</span>
-              </button>
-              <button class="btn btn-ghost" style="font-size:12px;height:40px;padding:0 12px;flex-shrink:0" onclick="genRenameKey()" data-i18n-title="gen.keyRename" title="Rename key">
-                <span class="material-icons-round" style="font-size:15px">edit</span>
-              </button>
-              <button class="btn btn-ghost" style="font-size:12px;height:40px;padding:0 12px;flex-shrink:0" onclick="genRemoveKey()" data-i18n-title="gen.keyRemove" title="Remove key">
-                <span class="material-icons-round" style="font-size:15px">delete</span>
-              </button>
-            </div>
-            <div class="sr">
-              <div class="sr-left"><div class="sr-label" data-i18n="gen.apiKey">API key</div></div>
-              <input type="password" id="gen-apikey" class="sr-input" data-i18n-ph="gen.apiKeyPh" data-i18n-aria="gen.apiKey" placeholder="BLOX-XXXX... or MG_XXXX..." aria-label="BloxGen or Altgen API key" oninput="genOnKeyInput()" style="flex:1;width:auto;font-family:'Inter',sans-serif;font-size:12.5px;font-weight:500;color:var(--t1)"/>
-              <button class="btn btn-ghost" style="font-size:12px;height:40px;padding:0 12px;flex-shrink:0" onclick="genToggleKey()" id="gen-eye-btn">
-                <span class="material-icons-round" id="gen-eye-icon" style="font-size:14px">visibility</span>
-              </button>
-            </div>
-            <div class="sr" id="gen-type-row" style="display:none">
-              <div class="sr-left"><div class="sr-label" data-i18n="gen.type">Account type</div><div class="sr-desc" id="gen-type-desc" data-i18n="gen.altDesc">Fresh alt accounts</div><div class="sr-desc" id="gen-stock-label"></div></div>
-              <div class="cdd" id="cdd-gentype" style="width:170px">
-                <div class="cdd-trigger" id="cdd-gentype-trigger" onclick="toggleCdd('gentype')" role="button" tabindex="0" data-i18n-aria="gen.type" aria-label="Account type">
-                  <span class="cdd-label" id="cdd-gentype-label" data-i18n="gen.alt">Alt</span>
-                  <span class="material-icons-round cdd-arrow">expand_more</span>
-                </div>
-                <div class="cdd-menu" id="cdd-gentype-menu">
-                  <div class="cdd-option selected" data-value="alt" onclick="genSetType('alt','Alt','Fresh alt accounts')" role="button" tabindex="0">
-                    <div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="gen.alt">Alt</div><div class="cdd-opt-desc" data-i18n="gen.altDesc">Fresh alt accounts</div></div>
-                  </div>
-                  <div class="cdd-option" data-value="+30 days old" onclick="genSetType('+30 days old','+30 days old','Accounts aged 30+ days')" role="button" tabindex="0">
-                    <div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="gen.type30">+30 days old</div><div class="cdd-opt-desc" data-i18n="gen.type30Desc">Accounts aged 30+ days</div></div>
-                  </div>
-                  <div class="cdd-option" data-value="+1 year old" onclick="genSetType('+1 year old','+1 year old','Accounts aged 1+ year')" role="button" tabindex="0">
-                    <div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="gen.type1y">+1 year old</div><div class="cdd-opt-desc" data-i18n="gen.type1yDesc">Accounts aged 1+ year</div></div>
-                  </div>
-                  <div class="cdd-option" data-value="5+ years old" onclick="genSetType('5+ years old','5+ years old','Accounts aged 5+ years')" role="button" tabindex="0">
-                    <div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="gen.type5y">5+ years old</div><div class="cdd-opt-desc" data-i18n="gen.type5yDesc">Accounts aged 5+ years</div></div>
-                  </div>
-                  <div class="cdd-option" data-value="dump" onclick="genSetType('dump','Dump','Dump accounts with extra account metadata')" role="button" tabindex="0">
-                    <div class="cdd-opt-left"><div class="cdd-opt-name" data-i18n="gen.dump">Dump</div><div class="cdd-opt-desc" data-i18n="gen.dumpDesc">Extra account metadata</div></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 14px">
-            <button id="gen-watch-btn" class="btn btn-ghost" style="height:34px;font-size:12.5px" onclick="genToggleWatch()" data-i18n-title="gen.watch" title="Watch stock">
-              <span class="material-icons-round" style="font-size:15px">notifications</span><span id="gen-watch-label" data-i18n="gen.watch">Watch stock</span>
-            </button>
-            <button id="gen-btn" class="btn btn-primary" style="height:34px;font-size:12.5px" onclick="genCombo()">
-                          <span class="material-icons-round" style="font-size:15px">bolt</span><span data-i18n="gen.generate">Generate</span>
-                        </button>
-            </div>
-            <div class="sr" style="flex-direction:column;align-items:flex-start;gap:8px">
-              <div style="width:100%;display:flex;align-items:stretch;gap:8px">
-                <input type="text" id="gen-output" class="sr-input" readonly data-i18n-ph="gen.outputPh" placeholder="click Generate to create an account" style="flex:1;width:auto;font-family:'Inter',sans-serif;font-size:12.5px;font-weight:500;color:var(--t1);cursor:default;border-radius:var(--r2)"/>
-                <button id="gen-copy-btn" class="btn btn-ghost" style="padding:7px 12px;flex-shrink:0;border-radius:var(--r2)" onclick="genCopy()">
-                  <span class="material-icons-round" style="font-size:15px">content_copy</span>
-                  <span style="font-size:11.5px" data-i18n="accounts.combo">combo</span>
-                </button>
-                <button id="gen-add-btn" class="btn btn-primary" style="padding:7px 12px;flex-shrink:0;border-radius:var(--r2)" onclick="genAddToAccounts()">
-                  <span class="material-icons-round" style="font-size:15px">person_add</span>
-                  <span style="font-size:11.5px" data-i18n="common.add">add</span>
-                </button>
-              </div>
-              <div id="gen-counter" style="font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--t3);letter-spacing:.02em"></div>
-            </div>
-          </div>
-
-          <!-- ══ Section 2: history ══ -->
-          <div class="sc gen-sec" id="gen-history-sc" style="display:none">
-            <div class="sc-head" style="display:flex;align-items:center;justify-content:space-between;padding-right:10px">
-              <span class="material-icons-round">history</span><span data-i18n="gen.history">History</span>
-              <button class="btn btn-ghost" onclick="genClearHistory()" data-i18n="gen.clear">Clear</button>
-            </div>
-            <div class="gen-hist-tools">
-              <div class="search" style="flex:1;min-width:0"><span class="material-icons-round">search</span><input id="gen-hist-search" data-i18n-ph="gen.histSearchPh" data-i18n-aria="gen.histSearchPh" placeholder="Search by username..." aria-label="Search history" oninput="genRenderHistory()"/></div>
-              <div class="filter-wrap">
-                <button class="btn-out" id="gen-hist-filter-btn" onclick="toggleGenHistFilter(event)"><span class="material-icons-round">filter_list</span><span id="gen-hist-filter-label" data-i18n="gen.histAll">All</span></button>
-                <div class="filter-menu" id="gen-hist-filter-menu">
-                  <button class="active" data-f="all" onclick="setGenHistFilter('all')" data-i18n="gen.histAll">All</button>
-                  <button data-f="ok" onclick="setGenHistFilter('ok')" data-i18n="gen.histOk">Success</button>
-                  <button data-f="err" onclick="setGenHistFilter('err')" data-i18n="gen.histErr">Failed</button>
-                </div>
-              </div>
-            </div>
-            <div id="gen-history-list" style="display:flex;flex-direction:column;gap:1px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--s4) transparent"></div>
-          </div>
-
-          <!-- ══ Section 3: free manual generator ══ -->
           <div class="sc gen-sec gen-manual">
-            <div class="sc-head"><span class="material-icons-round">casino</span><span data-i18n="gen.man.head">Free manual generator</span></div>
+            <div class="sc-head"><span class="material-icons-round">person_add</span><div><strong data-i18n="gen.man.head"></strong><small data-i18n="gen.man.free"></small></div></div>
             <div class="sr" style="flex-direction:column;align-items:flex-start;gap:10px">
               <div class="sr-left">
-                <div class="sr-label" data-i18n="gen.man.free">Free — no API key needed</div>
-                <div class="sr-desc" data-i18n="gen.man.desc">Generates a username and password here, then opens the official Roblox signup page with them filled in automatically (plus a random birthday). You just solve the CAPTCHA and create the account — nothing else is automated.</div>
+                <details><summary data-i18n="gen.help"></summary>
+                <div class="sr-desc" data-i18n="gen.man.desc">Generates a username and password here, then opens the official Roblox signup page with them filled in automatically (plus a random birthday). You just solve the CAPTCHA and create the account — nothing else is automated.</div></details>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button class="btn btn-primary" id="man-gen-btn" onclick="manGen()" style="height:36px;padding:0 14px;font-size:12px">
@@ -451,6 +374,7 @@
                 </button>
               </div>
             </div>
+            <div class="gen-await"><span class="material-icons-round">badge</span><strong data-i18n="gen.await"></strong><small data-i18n="gen.next"></small></div>
             <div id="man-creds" style="display:none;flex-direction:column;gap:8px;padding:2px 16px 10px">
               <div class="sr" style="border-radius:var(--r2);background:var(--s3)">
                 <div class="sr-left"><div class="sr-label" style="min-width:80px" data-i18n="gen.man.username">Username</div></div>
@@ -461,7 +385,7 @@
               </div>
               <div class="sr" style="border-radius:var(--r2);background:var(--s3)">
                 <div class="sr-left"><div class="sr-label" style="min-width:80px" data-i18n="gen.man.password">Password</div></div>
-                <span style="font-family:'JetBrains Mono',monospace;font-size:12.5px;color:var(--t1);word-break:break-all" id="man-pass"></span>
+                <input type="password" autocomplete="off" id="man-pass" readonly data-i18n-aria="gen.man.password"/><button type="button" class="btn btn-ghost gen-reveal" aria-controls="man-pass" aria-pressed="false" data-i18n-aria="gen.reveal" data-i18n-title="gen.reveal" onclick="genReveal(this)"><span class="material-icons-round">visibility</span></button>
                 <button class="btn btn-ghost" onclick="manCopy('man-pass')" data-i18n-title="gen.man.copyPass" title="Copy password" style="flex-shrink:0;height:30px;padding:0 10px">
                   <span class="material-icons-round" style="font-size:14px">content_copy</span>
                 </button>
@@ -607,16 +531,6 @@
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-          <!-- Updates -->
-          <div class="sc">
-            <div class="sc-head" data-i18n="update.title">Updates</div>
-            <div class="sr">
-              <div class="sr-left"><div class="sr-label" data-i18n="update.auto">Automatic updates</div><div class="sr-desc" data-i18n="update.autoDesc">The app checks for a new version on startup and lets you install it with one click.</div></div>
-              <button class="btn btn-ghost" id="btn-check-updates" onclick="checkForUpdates(true)">
-                <span class="material-icons-round" style="font-size:15px">system_update_alt</span><span data-i18n="update.check">Check for updates</span>
-              </button>
             </div>
           </div>
           <!-- Window Behavior -->
@@ -881,6 +795,7 @@
           </div>
         </div>
         <div class="sw" id="stab-panel-privacy" style="display:none">
+          <div class="sc" id="private-view"></div>
           <!-- Encryption -->
           <div class="sc">
             <div class="sc-head" data-i18n="settings.encryption">Encryption</div>
@@ -907,7 +822,7 @@
           </div>
         </div>
         <!-- Themes tab panel -->
-        <div class="sw" id="stab-panel-themes" style="display:none">
+        <div class="sw" id="stab-panel-themes" style="display:none"><section id="v-prefs" class="sc"></section>
           <!-- Category tabs -->
           <div class="theme-cat-bar" id="theme-cat-bar">
                       <button class="theme-cat-btn active" data-cat="all" onclick="setThemeCat('all')" data-i18n="themes.all">All</button>
@@ -973,6 +888,30 @@
               <button class="btn btn-ghost btn-sm" onclick="closeCustomThemePanel()"><span data-i18n="common.cancel">Cancel</span></button>
             </div>
           </div>
+          <!-- App background image -->
+          <div class="theme-extras" id="app-bg-panel">
+            <div class="theme-extras-title" data-i18n="themes.background">Background image</div>
+            <div class="sr" style="border:none;margin:0;padding:0 0 10px 0">
+              <div class="sr-left"><div class="sr-label" data-i18n="themes.background">Background image</div><div class="sr-desc" data-i18n="themes.backgroundDesc">Use a custom image behind the app. The photo auto-fits the window.</div></div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <button class="btn btn-ghost btn-sm" id="btn-bg-pick" onclick="pickAppBackground()"><span class="material-icons-round">image</span><span data-i18n="themes.bgChoose">Choose image</span></button>
+                <button class="btn btn-ghost btn-sm" id="btn-bg-clear" onclick="clearAppBackground()"><span class="material-icons-round">hide_image</span><span data-i18n="themes.bgRemove">Remove</span></button>
+              </div>
+            </div>
+            <div class="theme-radius-row">
+              <label data-i18n="themes.bgOpacity">Photo opacity</label>
+              <input type="range" min="5" max="100" value="35" id="set-bg-opacity" oninput="setAppBgOpacity(this.value)">
+              <span class="theme-radius-val" id="bg-opacity-val">35%</span>
+            </div>
+            <div class="sr" style="border:none;margin:10px 0 0 0;padding:0">
+              <div class="sr-left"><div class="sr-label" data-i18n="themes.bgFit">Image fit</div><div class="sr-desc" id="bg-fit-desc" data-i18n="themes.bgNoImage">No custom background selected.</div></div>
+              <select class="sr-input" id="set-bg-fit" onchange="setAppBgFit(this.value)" style="height:32px;max-width:190px">
+                <option value="cover" data-i18n="themes.bgFitCover">Fill (crop)</option>
+                <option value="contain" data-i18n="themes.bgFitContain">Fit (whole image)</option>
+                <option value="fill" data-i18n="themes.bgFitFill">Stretch</option>
+              </select>
+            </div>
+          </div>
           <!-- Extras: border radius, high contrast, auto theme -->
           <div class="theme-extras">
             <div class="theme-extras-title" data-i18n="themes.extras">Extras</div>
@@ -1031,6 +970,7 @@
             <button class="btn btn-ghost btn-sm" onclick="clearHistory()"><span class="material-icons-round">delete_outline</span><span data-i18n="hist.clear">Clear</span></button>
           </div>
         </div>
+        <div id="v-filters"></div>
         <div id="hist-list" class="logs-text" tabindex="0">
           <div class="logs-empty"><span class="material-icons-round">history</span><span data-i18n="hist.empty">No status changes yet.</span></div>
         </div>
@@ -1116,13 +1056,13 @@
 <!-- encryption unlock / setup modal -->
 <div class="overlay enc-overlay" id="m-enc" data-backdrop-close="false">
   <div class="modal enc-card" onclick="event.stopPropagation()">
-    <div class="enc-logo"><span class="material-icons-round">lock</span></div>
+    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.0</b></div>
     <div class="enc-title" id="enc-title" data-i18n="enc.title">Enter your encryption key</div>
     <div class="enc-sub" id="enc-desc" data-i18n="enc.desc">Enter the key you set to unlock your saved accounts.</div>
     <div class="enc-field">
       <span class="material-icons-round enc-field-ic">lock_outline</span>
-      <input type="password" id="enc-input" data-i18n-ph="enc.placeholder" placeholder="Enter your encryption key" style="flex:1;min-width:0;background:none;border:none;outline:none;color:var(--t1);font-family:var(--font);font-size:13px" onkeydown="if(event.key==='Enter')submitEnc()" autocomplete="off" spellcheck="false"/>
-      <button class="enc-eye" onclick="toggleKeyVisibility('enc-input','enc-vis-icon')" aria-label="Show or hide key">
+      <input type="password" id="enc-input" data-i18n-aria="enc.placeholder" oninput="document.getElementById('enc-err').classList.remove('show')" data-i18n-ph="enc.placeholder" placeholder="Enter your encryption key" style="flex:1;min-width:0;background:none;border:none;outline:none;color:var(--t1);font-family:var(--font);font-size:13px" onkeydown="if(event.key==='Enter')submitEnc()" autocomplete="off" spellcheck="false"/>
+      <button class="enc-eye" data-i18n-aria="enc.eye" onclick="toggleKeyVisibility('enc-input','enc-vis-icon')" aria-label="Show or hide key">
         <span class="material-icons-round" id="enc-vis-icon">visibility</span>
       </button>
     </div>
@@ -1143,7 +1083,6 @@
     <div id="login-tabs" class="tex-seg login-tabs">
       <button class="vt" data-login-tab="browser" onclick="loginTab('browser')" data-i18n="login.browser">Sign in with Roblox</button>
       <button class="vt active" data-login-tab="password" onclick="loginTab('password')" data-i18n="login.tabPassword">Password</button>
-      <button class="vt" data-login-tab="cookie" onclick="loginTab('cookie')" data-i18n="login.cookie">Paste a cookie</button>
     </div>
     <!-- tab: username + password, prefilled into the Roblox window -->
     <div id="login-panel-password">
@@ -1178,13 +1117,6 @@
       </button>
     </div>
     <!-- tab: cookie -->
-    <div id="login-panel-cookie" style="display:none">
-      <div class="modal-sub" style="margin-bottom:8px" data-i18n-html="login.pasteSub">Paste your <code style="font-size:11px;background:var(--s3);padding:1px 5px;border-radius:4px">.ROBLOSECURITY</code> cookie below.</div>
-      <div class="field" style="margin-bottom:4px">
-        <input type="password" id="cookie-input" placeholder="_|WARNING:-DO-NOT-SHARE-THIS--Roblox..." aria-label=".ROBLOSECURITY cookie" onkeydown="if(event.key==='Enter')addByCookie()"/>
-      </div>
-      <div style="font-size:11px;color:var(--t3)" data-i18n="login.cookieHintSteps">F12 → Application → Cookies → roblox.com → .ROBLOSECURITY</div>
-    </div>
     <!-- waiting: the login window is open (and, for the password tab, prefilled) -->
     <div id="login-panel-waiting" style="display:none">
       <!-- Downloading Chrome -->
@@ -1205,9 +1137,6 @@
     <div class="mst hidden" id="login-status"></div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="cancelLogin()" data-i18n="common.cancel">Cancel</button>
-      <button class="btn btn-primary" id="btn-cookie-add" style="display:none" onclick="addByCookie()">
-        <span class="material-icons-round" style="font-size:15px">check</span><span data-i18n="login.addAccount">Add Account</span>
-      </button>
     </div>
   </div>
 </div>
@@ -1350,23 +1279,6 @@
     </div>
   </div>
 </div>
-<!-- game info modal -->
-<div class="overlay" id="m-game" data-backdrop-close="true">
-  <div class="modal" onclick="event.stopPropagation()" style="width:340px">
-    <img class="game-thumb-preview" id="game-modal-thumb" src="" alt=""/>
-    <div class="modal-title" id="game-modal-name" style="margin-bottom:6px">Game</div>
-    <div class="modal-sub" id="game-modal-stat" style="margin-bottom:12px"></div>
-    <div style="font-size:11px;font-weight:600;color:var(--t2);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px" data-i18n="charts.placeId">Place ID</div>
-    <div class="game-id-row">
-      <span class="game-id-val" id="game-modal-id"></span>
-      <button class="btn btn-ghost" style="padding:4px 9px;font-size:11px;flex-shrink:0" onclick="copyGameId()"><span class="material-icons-round" style="font-size:13px">content_copy</span><span data-i18n="charts.copy">Copy</span></button>
-    </div>
-    <div class="modal-actions" style="margin-top:0">
-      <button class="btn btn-ghost" onclick="closeModal('m-game')" data-i18n="charts.close">Close</button>
-      <button class="btn btn-primary" onclick="gamePageOpen()"><span class="material-icons-round">open_in_new</span><span data-i18n="charts.gamePage">Game Page</span></button>
-    </div>
-  </div>
-</div>
 <!-- trash modal -->
 <div class="overlay" id="m-trash" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:480px;max-width:92vw">
@@ -1390,6 +1302,7 @@
       <input type="text" id="cat-new-name" class="sr-input" data-i18n-ph="cat.newPh" data-i18n-aria="cat.newPh" placeholder="New category name…" style="flex:1;width:auto" onkeydown="if(event.key==='Enter')catAdd()" aria-label="New category name"/>
       <button class="btn btn-primary" onclick="catAdd()"><span class="material-icons-round" style="font-size:15px">add</span><span data-i18n="common.add">Add</span></button>
     </div>
+    <div id="cat-palette"></div>
     <div class="trash-list" id="cat-list"></div>
     <div class="modal-actions">
       <button class="btn btn-primary" onclick="closeModal('m-categories')" data-i18n="common.done">Done</button>
@@ -1452,19 +1365,6 @@
     </div>
   </div>
 </div>
-<!-- update modal -->
-<div class="overlay" id="m-update" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-update')">
-  <div class="modal" onclick="event.stopPropagation()" style="width:360px">
-    <div class="modal-title" style="display:flex;align-items:center;gap:9px"><span class="material-icons-round" style="font-size:19px;color:var(--ac)">system_update_alt</span><span data-i18n="update.availableTitle">Update available</span></div>
-    <div class="modal-sub" id="update-desc">—</div>
-    <div id="update-notes" style="font-size:12.5px;color:var(--t2);background:var(--s2);border:1px solid var(--bd);border-radius:9px;padding:10px 12px;max-height:140px;overflow-y:auto;white-space:pre-wrap;line-height:1.5;margin-bottom:12px;display:none"></div>
-    <div class="mst hidden" id="update-status"></div>
-    <div class="modal-actions">
-      <button class="btn btn-ghost" onclick="closeModal('m-update')" data-i18n="update.later">Later</button>
-      <button class="btn btn-primary" id="btn-update-install" onclick="installUpdate()"><span class="material-icons-round" style="font-size:15px">download</span><span data-i18n="update.install">Download &amp; Install</span></button>
-    </div>
-  </div>
-</div>
 <div class="toast" id="toast"></div>
 <div class="av-tip" id="av-tip">
   <div class="av-tip-top">
@@ -1497,6 +1397,23 @@
     </form>
   </div>
 </div>
+<div class="rail-tip" id="rail-tip" hidden aria-hidden="true"></div>
+<div class="overlay" id="m-v-alerts" data-backdrop-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.alerts"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-alerts')"><span class="material-icons-round">close</span></button></header><div id="v-alerts"></div></section></div>
+<div class="overlay" id="m-v-space" data-backdrop-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.space"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-space')"><span class="material-icons-round">close</span></button></header><div id="v-space"></div></section></div>
+<div class="overlay" id="m-v-stream" data-backdrop-close="false"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.stream"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-stream')"><span class="material-icons-round">close</span></button></header><div id="v-stream"></div></section></div>
+<div class="overlay" id="m-jump" data-backdrop-close="true">
+  <div class="modal jump-box">
+    <header><h2 class="modal-title" data-i18n="nav.jump">Go to a page</h2>
+      <button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-jump')"><span class="material-icons-round">close</span></button>
+    </header>
+    <div class="search"><span class="material-icons-round">search</span>
+      <input id="jump-input" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="jump-list" aria-expanded="true" data-i18n-ph="nav.query" data-i18n-aria="nav.query"/>
+    </div>
+    <div id="jump-list" role="listbox" data-i18n-aria="nav.navigation"></div>
+    <p id="jump-empty" role="status" data-i18n="logs.noMatches" hidden>No results</p>
+    <footer data-i18n="nav.keys"></footer>
+  </div>
+</div>
 <div class="overlay" id="m-text-input" data-backdrop-close="true">
   <div class="modal"><div class="modal-title" id="ui-text-title" data-i18n="ui.prompt">Enter a value</div>
     <form id="ui-text-form"><div class="field"><input id="ui-text-value" style="width:100%" aria-label="Value"/><textarea id="ui-text-area" hidden aria-label="JSON"></textarea></div>
@@ -1511,7 +1428,11 @@
 <script src="ui-shell.js"></script>
 <script src="workspace-ui.js"></script>
 <script src="game-picker.js"></script>
+<script src="assets/routes.js"></script>
 <script src="renderer.js"></script>
+<script src="assets/navigation.js"></script>
+<script src="assets/v3.js"></script>
+<script src="assets/hub.js"></script>
 <!-- help modal -->
 <div class="overlay" id="m-help" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-help')">
   <div class="modal" onclick="event.stopPropagation()" style="width:380px">
@@ -1519,7 +1440,7 @@
     <div style="display:flex;flex-direction:column;gap:10px;margin:14px 0">
       <div style="display:flex;gap:12px;align-items:flex-start">
         <span class="material-icons-round" style="font-size:16px;color:var(--ac);margin-top:1px;flex-shrink:0">person_add</span>
-        <div><div style="font-size:12.5px;font-weight:600;color:var(--t1);margin-bottom:2px" data-i18n="help.addTitle">Add Account</div><div style="font-size:12px;color:var(--t2)" data-i18n-html="help.addDesc">Click Add Account in the sidebar. Sign in via browser or paste your <code style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--s3);padding:1px 5px;border-radius:4px">.ROBLOSECURITY</code> cookie.</div></div>
+        <div><div style="font-size:12.5px;font-weight:600;color:var(--t1);margin-bottom:2px" data-i18n="help.addTitle">Add Account</div><div style="font-size:12px;color:var(--t2)" data-i18n-html="help.addDesc">Sign in with your own Roblox account.</div></div>
       </div>
       <div style="display:flex;gap:12px;align-items:flex-start">
         <span class="material-icons-round" style="font-size:16px;color:var(--ac);margin-top:1px;flex-shrink:0">rocket_launch</span>
@@ -1535,7 +1456,7 @@
       </div>
       <div style="display:flex;gap:12px;align-items:flex-start">
         <span class="material-icons-round" style="font-size:16px;color:var(--ac);margin-top:1px;flex-shrink:0">shuffle</span>
-        <div><div style="font-size:12.5px;font-weight:600;color:var(--t1);margin-bottom:2px" data-i18n="help.genTitle">Generator</div><div style="font-size:12px;color:var(--t2)" data-i18n-html="help.genDesc">Paste a BloxGen (<code style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--s3);padding:1px 5px;border-radius:4px">BLOX-</code>) or Altgen (<code style="font-family:'JetBrains Mono',monospace;font-size:10.5px;background:var(--s3);padding:1px 5px;border-radius:4px">MG_</code>) API key and click Generate to create an alt account.</div></div>
+        <div><div style="font-size:12.5px;font-weight:600;color:var(--t1);margin-bottom:2px" data-i18n="help.genTitle">Generator</div><div style="font-size:12px;color:var(--t2)" data-i18n-html="help.genDesc">Create your own account on Roblox.</div></div>
       </div>
       <div style="display:flex;gap:12px;align-items:flex-start">
         <span class="material-icons-round" style="font-size:16px;color:var(--ac);margin-top:1px;flex-shrink:0">bolt</span>

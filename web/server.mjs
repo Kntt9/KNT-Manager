@@ -6,7 +6,7 @@
 //     from the browser → GET /proxy?url=... forwards them with CORS headers
 //   • Cookie validation needs an HTTP header a browser cannot set →
 //     POST /api/validate-cookie
-//   • Altgen / follow-user also need server-side requests
+//   • follow-user also need server-side requests
 //
 //   node web/server.mjs          → http://localhost:4173
 //   node web/server.mjs 8080     → custom port
@@ -37,7 +37,7 @@ const MIME = {
 };
 
 const ALLOWED_PROXY_HOSTS = [
-  'roblox.com', 'rbxcdn.com', 'altgen.me', 'discord.com', 'core.bloxgen.net',
+  'roblox.com', 'rbxcdn.com', 'discord.com',
 ];
 const UA = 'Mozilla/5.0 (KNT-Manager-Web/1.0)';
 const ok = (res, body, type = 'application/json; charset=utf-8', status = 200) => {
@@ -95,28 +95,6 @@ async function validateCookie(req, res) {
     return ok(res, JSON.stringify({ ok: false, status: r.status, challenged: r.headers.has('rblx-challenge-id'), reason }));
   } catch (e) {
     ok(res, JSON.stringify({ ok: false, reason: String(e && e.message || e) }));
-  }
-}
-
-// POST /api/altgen — { apiKey, quantity } → api.altgen.me (same shape as the Rust backend)
-async function altgen(req, res) {
-  const body = JSON.parse((await readBody(req)) || '{}');
-  const quantity = Math.max(1, Math.min(100, Number(body.quantity) || 1));
-  try {
-    const r = await fetch('https://api.altgen.me/api/v1/generate', {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + (body.apiKey || ''),
-        'Content-Type': 'application/json',
-        'User-Agent': UA,
-      },
-      body: JSON.stringify({ type: 'ROBLOX_NORMAL', quantity }),
-      signal: AbortSignal.timeout(20000),
-    });
-    const data = await r.json().catch(() => ({}));
-    ok(res, JSON.stringify({ status: r.status, data }));
-  } catch (e) {
-    ok(res, JSON.stringify({ status: 0, data: { success: false, error: { message: String(e && e.message || e) } } }));
   }
 }
 
@@ -234,7 +212,6 @@ createServer(async (req, res) => {
     }
     if (pathname === '/proxy') return await proxy(req, res, new URL('http://internal' + url).searchParams.get('url') || '');
     if (pathname === '/api/validate-cookie' && req.method === 'POST') return await validateCookie(req, res);
-    if (pathname === '/api/altgen' && req.method === 'POST') return await altgen(req, res);
     if (pathname === '/api/follow-user' && req.method === 'POST') return await followUser(req, res);
     if (pathname === '/api/game-name') return await gameName(req, res, url);
     if (pathname === '/api/roblox-version') return await robloxVersion(res);

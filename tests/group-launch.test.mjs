@@ -11,11 +11,13 @@ function block(from, to) {
   return source.slice(start, end);
 }
 const code = [
+  readFileSync(new URL('../src/assets/routes.js',import.meta.url),'utf8'),
   block('async function doLaunch()', '// ── Server list'),
   block('function _extractPlaceId(', '// Only accept a real public-server record'),
   block('function _srvHasSlots(', '// ── Central server data layer'),
   block('async function _srvValidateServer(', '// Keeps the cache bounded:'),
   block('const _srvPendingEntries =', '// ── Packages'),
+  block('function duplicatePackage(', 'async function relaunchDownedPackage('),
   block('function pkgMembers(', 'function pkgState('),
   block('async function relaunchDownedPackage(', 'async function trimPackage('),
   block('// Only plain place IDs', 'async function killPackage('),
@@ -29,7 +31,7 @@ function harness({ pages = [response([server('s1'), server('s2'), server('s3')])
   const packages = [{ id: 'p', name: 'Group', accountIds: accounts.map(a => a.id), link, launchDelay: 0 }];
   const launchedIds = new Set();
   const context = vm.createContext({
-    Map, Set, Math, Number, Object, String, Infinity, Promise, setTimeout, clearTimeout,
+    URL, Map, Set, Math, Number, Object, String, Infinity, Promise, setTimeout, clearTimeout,
     accounts, packages, settings: { multiInstance: true }, _launchingId: null, launchAcc: null,
     _srvCtx: { packageId: 'p', placeId: '12345' }, _srvList: [], _srvPresence: presence,
     _launchedIds: launchedIds, _homeIds: new Set(), _sessionLaunched: new Set(), _cookieStatus: {},
@@ -83,6 +85,7 @@ test('repeated pagination cursor is bounded', async () => {
 
 test('a shortage leaves excess accounts untouched instead of reusing servers', async () => {
   const h = harness({ pages: [response([server('s1'), server('s1'), server('s2')])] });
+  h.context.approvePartial = async (ready,total)=>ready===2 && total===3;
   await h.flow.distributePkg('p');
   assert.deepEqual(h.calls, [{ id: 'a0', target: '12345:s1' }, { id: 'a1', target: '12345:s2' }]);
   assert.match(h.messages.at(-1).message, /pkg.distributedPartial/);
@@ -338,5 +341,76 @@ test('relaunching downed group members is sequential and honors the group link e
   await h.flow.relaunchDownedPackage('p');
   assert.equal(max, 1);
   assert.equal(h.calls.length, 3);
-  assert.ok(h.calls.every(c => c.target === '12345'));
+  assert.ok(h.calls.every(c => c.target === '12345:s1'), 'relaunch must still pin the whole group to one room');
+});
+
+test('never distribute private or explicit invitations to a public match',async()=>{
+  for(const link of ['https://www.roblox.com/games/12345?privateServerLinkCode=example','https://www.roblox.com/share?code=example&type=Server','12345:test-job','https://www.roblox.com/games/12345?jobId=example','https://wrong.example/games/12345']){
+    const h=harness({link});await h.flow.distributePkg('p');
+    assert.equal(h.calls.length+h.urls.length,0);
+  }
+});
+test('no launch when the shortage prompt is dismissed',async()=>{
+  const h=harness({pages:[response([server('s1')])]});
+  await h.flow.distributePkg('p');assert.equal(h.calls.length,0);assert.equal(h.flow.reservations.size,0);
+});
+test('both group actions ignore running and home members',async()=>{
+  for(const action of ['distributePkg','launchPackage']){
+    const h=harness();h.context._launchedIds.add('a1');h.context._homeIds.add('a2');
+    await h.flow[action]('p');assert.deepEqual(h.calls.map(c=>c.id),['a0']);
+  }
+});
+test('ping ranks measured servers first, random never duplicates a room',async()=>{
+  for(const mode of ['ping','random']){
+    const h=harness({pages:[response([server('slow',1,12,92),server('fast',4,12,15),server('unknown',1,12,null)])]});
+    h.packages[0].serverMode=mode;
+    await h.flow.launchPackage('p');assert.equal(new Set(h.calls.map(c=>c.target)).size,3);
+    if(mode==='ping')assert.equal(h.calls[0].target,'12345:fast');
+  }
+});
+test('private assignments require distinct valid links in the matching game for each pending account',async()=>{
+  const h=harness({members:2}); const group=h.packages[0];
+  group.serverMode='individual';group.memberServers={a0:'left',a1:'right'};
+  const saved=h.context.settings.savedServers=[{id:'left',link:'https://www.roblox.com/games/12345?privateServerLinkCode=example'}];
+  await h.flow.launchPackage('p');assert.equal(h.calls.length,0);
+  saved.push({...saved[0],id:'right'});await h.flow.launchPackage('p');assert.equal(h.calls.length,0);
+  saved[1].link='https://www.roblox.com/share?code=example&type=Server';saved[1].placeId='321';
+  await h.flow.launchPackage('p');assert.equal(h.calls.length,0);
+  saved[1].placeId='12345';await h.flow.launchPackage('p');
+  assert.deepEqual(h.calls.map(c=>c.target),saved.map(s=>s.link));assert.equal(h.urls.length,0);
+});
+
+test('an unsaved edit blocks a launch to the old group destination',async()=>{
+  const h=harness();
+  h.context.document.getElementById=id=>id==='pkg-link-p'?{value:'999'}:null;
+  await h.flow.launchPackage('p');
+  assert.equal(h.calls.length+h.urls.length,0);
+  assert.equal(h.messages.at(-1).message,'hub.changed');
+});
+test('the distribution shortcut cannot override individual routing',async()=>{
+  const h=harness();
+  h.packages[0].serverMode='individual';
+  await h.flow.distributePkg('p');
+  assert.equal(h.calls.length+h.urls.length,0);
+});
+test('duplicate keeps private routing and import requires new local assignments',async()=>{
+  const h=harness();
+  const p=h.packages[0];
+  p.serverMode='individual';p.memberServers={a0:'left'};p.launchOrder=['a1','a0'];
+  let raw;
+  Object.assign(h.context,{crypto:{randomUUID:()=>String(h.packages.length)},navigator:{clipboard:{writeText:async value=>{raw=value}}},KntUi:{requestText:async()=>raw}});
+  h.context.api.savePackages=()=>{};
+  h.context.duplicatePackage('p');
+  const copy=h.packages[1];
+  assert.equal(copy.serverMode,'individual');
+  assert.equal(copy.memberServers.a0,'left');
+  assert.notEqual(copy.memberServers,p.memberServers);
+  h.context.exportPackage('p');
+  await h.context.importPackage();
+  const imported=h.packages[2];
+  assert.equal(imported.serverMode,'individual');
+  assert.equal(imported.memberServers,undefined);
+  assert.deepEqual([...imported.launchOrder],p.launchOrder);
+  await h.flow.launchPackage(imported.id);
+  assert.equal(h.calls.length+h.urls.length,0);
 });

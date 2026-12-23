@@ -307,14 +307,6 @@ pub fn packages_save(packages: Vec<Value>) -> bool {
 
 // ---- generated-account history ----
 #[tauri::command]
-pub async fn genhistory_read(app: AppHandle) -> Result<Vec<Value>, String> {
-    account_work(app, |state| Ok(storage::read_genhistory(state))).await
-}
-#[tauri::command]
-pub async fn genhistory_write(app: AppHandle, list: Vec<Value>) -> bool {
-    account_work(app, move |state| storage::write_genhistory(state, list)).await.is_ok()
-}
-#[tauri::command]
 pub async fn genhistory_clear(app: AppHandle) -> bool {
     account_work(app, |_| storage::write_json_array(&crate::paths::genhistory_path(), &[]).map_err(|error| error.to_string())).await.is_ok()
 }
@@ -672,6 +664,48 @@ pub async fn roblox_get_game_name(
     Ok(crate::roblox_api::get_game_name(&state, &place_id_or_target, &cookie).await)
 }
 
+// Public thumbnail references from the server browser, never account credentials.
+#[tauri::command]
+pub async fn server_portraits(
+    state: State<'_, AppState>,
+    portraits: Vec<String>,
+) -> Result<Value, String> {
+    use crate::request_policy::RobloxRequest;
+    if portraits.is_empty() || portraits.len() > 36 ||
+        portraits.iter().any(|id| id.is_empty() || id.len() > 1024 || !id.is_ascii()) {
+        return Err("Invalid portrait batch".into());
+    }
+    let batch: Vec<Value> = portraits.iter().enumerate().map(|(index, reference)| {
+        serde_json::json!({
+            "requestId": index.to_string(), "type": "AvatarHeadShot",
+            "token": reference, "size": "48x48", "format": "Png", "isCircular": false
+        })
+    }).collect();
+    let response = state.http_no_redirect
+        .post("https://thumbnails.roblox.com/v1/batch")
+        .json(&batch)
+        .send_roblox(&state.roblox_requests, None)
+        .await
+        .map_err(|_| "Portraits unavailable".to_string())?;
+    if !response.status().is_success() {
+        return Err("Portraits unavailable".into());
+    }
+    let json = response.json::<Value>().await?;
+    let mut urls = vec![Value::Null; batch.len()];
+    if let Some(items) = json["data"].as_array() {
+        for item in items {
+            let index = item["requestId"].as_str().and_then(|id| id.parse::<usize>().ok());
+            if let Some(slot) = index.and_then(|i| urls.get_mut(i)) {
+                if item["state"] == "Completed" {
+                    *slot = item["imageUrl"].clone();
+                }
+            }
+        }
+    }
+    Ok(Value::Array(urls))
+}
+
+
 #[tauri::command]
 pub async fn roblox_get_json(state: State<'_, AppState>, url: String) -> Result<Value, String> {
     crate::roblox_api::get_json_public(&state, &url).await
@@ -702,14 +736,6 @@ pub async fn roblox_follow_user(
     crate::roblox_api::follow_user_target(&state, &cookie, &username).await
 }
 
-#[tauri::command]
-pub async fn altgen_generate(
-    state: State<'_, AppState>,
-    api_key: String,
-    quantity: i64,
-) -> Result<Value, String> {
-    crate::roblox_api::altgen_generate(&state, &api_key, quantity).await
-}
 
 #[tauri::command]
 pub async fn roblox_launch(
@@ -941,6 +967,121 @@ pub async fn backup_restore_path(
 #[tauri::command]
 pub fn backup_auto_password() -> Value {
     crate::backup::ensure_auto_password()
+}
+
+// ---- background image ----
+#[tauri::command]
+pub async fn background_pick(app: AppHandle) -> Result<Value, ()> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel::<Option<tauri_plugin_dialog::FilePath>>();
+    app.dialog()
+        .file()
+        .set_title("Choose background image")
+        .add_filter("Image", &["png", "jpg", "jpeg", "webp", "gif", "bmp"])
+        .pick_file(move |file| {
+            let _ = tx.send(file);
+        });
+    let picked = match rx.await {
+        Ok(p) => p,
+        Err(_) => return Ok(serde_json::json!({ "ok": false, "error": "Could not open file dialog" })),
+    };
+    let Some(file) = picked else {
+        return Ok(serde_json::json!({ "ok": false, "canceled": true }));
+    };
+    let path = match file {
+        tauri_plugin_dialog::FilePath::Path(p) => p,
+        _ => return Ok(serde_json::json!({ "ok": false, "error": "Unsupported path" })),
+    };
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase();
+    let safe_ext = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => ext,
+        _ => "png".to_string(),
+    };
+    let name = format!("background.{}", safe_ext);
+    let dest = crate::paths::app_data_dir().join(&name);
+    if let Ok(entries) = std::fs::read_dir(crate::paths::app_data_dir()) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
+                if n.starts_with("background.") && p != dest {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+    }
+    let dest_for_copy = dest.clone();
+    let copy_res = tokio::task::spawn_blocking(move || std::fs::copy(&path, &dest_for_copy).map(|_| ())).await;
+    match copy_res {
+        Ok(Ok(())) => Ok(serde_json::json!({ "ok": true, "file": name })),
+        Ok(Err(e)) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() })),
+        Err(e) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() })),
+    }
+}
+
+#[tauri::command]
+pub fn background_read() -> Value {
+    let s = crate::settings::load_settings();
+    let file = s
+        .get("backgroundImage")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if file.is_empty() {
+        return serde_json::json!({ "ok": true, "dataUrl": "", "file": "" });
+    }
+    if file.contains('/') || file.contains('\\') || file.contains("..") {
+        return serde_json::json!({ "ok": false, "error": "Invalid background file name" });
+    }
+    let path = crate::paths::app_data_dir().join(&file);
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) => return serde_json::json!({ "ok": false, "error": e.to_string(), "file": file }),
+    };
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => "image/png",
+    };
+    use base64::Engine as _;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    serde_json::json!({ "ok": true, "dataUrl": format!("data:{};base64,{}", mime, b64), "file": file })
+}
+
+#[tauri::command]
+pub fn background_clear() -> Value {
+    let s = crate::settings::load_settings();
+    let file = s
+        .get("backgroundImage")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if !file.is_empty() && !file.contains('/') && !file.contains('\\') && !file.contains("..") {
+        let path = crate::paths::app_data_dir().join(&file);
+        let _ = std::fs::remove_file(path);
+    }
+    if let Ok(entries) = std::fs::read_dir(crate::paths::app_data_dir()) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
+                if n.starts_with("background.") {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+    }
+    serde_json::json!({ "ok": true })
 }
 
 // ---- misc ----

@@ -10,7 +10,7 @@ sistema operacional simulado ou adaptado.
 abra em qualquer hospedagem estática. Funciona tudo, mas:
 - Charts mostra um catálogo de jogos embutido (com ícones de placeholder);
 - a validação de cookie não consulta a Roblox (aceita o formato e marca a conta);
-- BloxGen funciona (o site dele libera CORS); Altgen e "Follow user" não.
+
 
 **Opção 2 — completo (recomendado):** rode o servidor local, que faz o relay
 das APIs da Roblox (elas bloqueiam CORS no navegador):
@@ -22,7 +22,7 @@ npm run web:serve
 ```
 
 Com o servidor rodando: Charts ao vivo, validação real de `.ROBLOSECURITY`,
-Altgen, "Follow user" e nomes de jogos reais. O relay escuta apenas em
+"Follow user" e nomes de jogos reais. O relay escuta apenas em
 `127.0.0.1`, aceita os hosts `localhost` e `127.0.0.1` na porta escolhida,
 rejeita origens externas e limita corpos de requisição a 64 KiB.
 
@@ -42,7 +42,7 @@ npm run web:build          # copia src/ → web/ e aplica as adaptações de nav
 | Charts (jogos em alta) | ✅ real (com servidor) / catálogo embutido (offline) |
 | Tracking → Discord webhook | ✅ real (captura simulada desenhada em canvas e enviada) |
 | Backup / restauração | ✅ real (baixa um arquivo `.kntweb.json`; restaurar re-lê o arquivo) |
-| Login via navegador embutido (Chrome) | ❌ use "Paste Cookie" |
+| Login via navegador embutido (Chrome) | ❌ use a versão desktop |
 | Gerar conta manual (signup) | ⚠️ abre a página da Roblox; complete e cole o cookie |
 
 Os dados, incluindo cookies e senhas, ficam em texto simples no `localStorage`

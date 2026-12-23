@@ -75,7 +75,7 @@ body.light{
     --theme-texture:var(--tex-grain);--theme-texture-size:200px;
     --bg:#f5f6f9;--s1:#ffffff;--s2:#eceef3;--s3:#e3e6ed;--s4:#d4d8e1;
   --bd:rgba(10,14,30,.1);--bd2:rgba(10,14,30,.17);--bd3:rgba(10,14,30,.3);
-  --t1:#0f1118;--t2:#4c5160;--t3:#888da0;
+  --t1:#0f1118;--t2:#454b59;--t3:#6e7587;
   --ac:#5858d8;--ac-h:#7d6dff;--ac2:rgba(88,88,216,.14);--ac3:rgba(88,88,216,.4);
   --green:#0f9d6e;--gd:rgba(15,157,110,.1);
   --blue:#2563eb;--bld:rgba(37,99,235,.1);
@@ -1425,3 +1425,14 @@ body.light.high-contrast{--t1:#000000;--t2:#2a2e3c;--t3:#4f5462;--bd:rgba(0,0,0,
 .lay-fit{margin-top:14px;font-size:12px;color:var(--t2);line-height:1.5}
 .lay-empty{padding:10px;font-size:12px;color:var(--t3)}
 #m-layout .modal-actions .btn{white-space:nowrap}
+/* custom app background (user image) */
+#app-bg{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0;transition:opacity .2s var(--ease);background:var(--bg)}
+#app-bg.has-image{opacity:1}
+#app-bg .app-bg-photo{position:absolute;inset:0;background-position:center;background-repeat:no-repeat;background-size:cover;opacity:var(--app-bg-opacity,.35)}
+#app-bg.fit-contain .app-bg-photo{background-size:contain}
+#app-bg.fit-fill .app-bg-photo{background-size:100% 100%}
+body.has-app-bg{background:transparent}
+body.has-app-bg #sidebar{background:color-mix(in srgb,var(--s1) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+body.has-app-bg #titlebar{background:color-mix(in srgb,var(--s1) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+body.has-app-bg #main{background:transparent}
+#sidebar,#main,#titlebar{position:relative;z-index:1}

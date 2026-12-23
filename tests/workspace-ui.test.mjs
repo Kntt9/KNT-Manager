@@ -4,14 +4,14 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 const moduleSource=readFileSync(new URL('../src/workspace-ui.js',import.meta.url),'utf8');
-const source=moduleSource.slice(0,moduleSource.lastIndexOf('\nworkspaceInstall();'));
+const source=readFileSync(new URL('../src/assets/routes.js',import.meta.url),'utf8')+'\n'+moduleSource.slice(0,moduleSource.lastIndexOf('\nworkspaceInstall();'));
 function harness() {
  const events=[], elements=new Map();
  const accounts=[{id:'a',username:'Example',cookie:'fake'},{id:'b',username:'Running',cookie:'fake'}];
- const packages=[{id:'g',name:'My group',accountIds:['a','b']}];
+ const packages=[{id:'g',name:'My group',link:'12345',accountIds:['a','b']}];
  const element=id=>{if(!elements.has(id))elements.set(id,{textContent:'',innerHTML:'',disabled:false});return elements.get(id);};
  const context=vm.createContext({
-  packages,accounts,categories:[],_selectedIds:new Set(),_gameNameCache:{},_launchedIds:new Set(['b']),
+  _homeIds:new Set(),_pkgPublicPlace:()=> '12345',packages,accounts,categories:[],_selectedIds:new Set(),_gameNameCache:{},_launchedIds:new Set(['b']),
   document:{getElementById:element},
   pkgMembers:group=>accounts.filter(account=>group.accountIds.includes(account.id)),
   t:(key,params={})=>key+(params.name || ''),
@@ -83,4 +83,44 @@ test('secondary account actions preserve access to servers and the recoverable t
  const h=vm.createContext({accounts:[{id:'a',gameTarget:'12345:server-id'}],closeCardMenu(){},openServerList:(place,options)=>events.push(['servers',place,options.accountId,options.placeId]),removeAcc:id=>events.push(['trash',id])});
  vm.runInContext(code,h);h.ctxServers('a');h.ctxRemove('a');
  assert.deepEqual(events,[['servers',12345,'a',12345],['trash','a']]);
+});
+
+test('narrow windows start closed and preserve the wide group panel preference',()=>{
+ const {context:h,element}=harness();
+ const viewport={matches:true,addEventListener(type,fn){this.change=fn}};
+ const panel=element('account-group-panel'), toggle=element('group-panel-toggle');
+ Object.assign(panel,{addEventListener(){},querySelector:()=>null});
+ Object.assign(toggle,{lastElementChild:{},setAttribute(){}});
+ h.document.createElement=()=>toggle;
+ h.document.querySelector=s=>s.includes('.ph')?{append(){}}:null;
+ h.window={matchMedia:()=>viewport};
+ const saved=[];
+ h.localStorage={getItem:()=>null,setItem:(key,value)=>saved.push(value)};
+ h.workspaceInstallControls(null);
+ assert.equal(panel.hidden,true);
+ toggle.onclick();assert.equal(panel.hidden,false);assert.deepEqual(saved,[]);
+ viewport.matches=false;viewport.change();assert.equal(panel.hidden,false);
+ toggle.onclick();assert.equal(panel.hidden,true);assert.deepEqual(saved,['1']);
+ viewport.matches=true;viewport.change();toggle.onclick();
+ viewport.matches=false;viewport.change();assert.equal(panel.hidden,true);
+});
+test('group shortcuts filter names, escape text and keep the original selector',()=>{
+ const {context:h,element,packages}=harness();
+ h._inspectorGroupId='';
+ packages[0].name='<Farm>';
+ h.workspaceInspectorOptions('FARM');
+ assert.match(element('group-shortcuts').innerHTML,/&lt;Farm&gt;/);
+ assert.match(element('account-group-select').innerHTML,/&lt;Farm&gt;/);
+ h.workspaceInspectorOptions('other');
+ assert.doesNotMatch(element('group-shortcuts').innerHTML,/data-pick-group/);
+ assert.match(element('group-shortcuts').innerHTML,/ui.noGroupMatch/);
+});
+
+test('private destinations show the game title without displaying the invitation URL',()=>{
+ const {context:h}=harness();
+ h.isServerInvite=()=>true;
+ h._gameNameCache.a='Game name';
+ const row=h.workspaceAccountRow({id:'a',gameTarget:'https://www.roblox.com/share?code=example&type=Server'});
+ assert.match(row,/>Game name<\/strong>/);
+ assert.doesNotMatch(row,/roblox\.com/);
 });

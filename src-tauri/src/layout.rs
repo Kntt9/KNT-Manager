@@ -30,6 +30,8 @@ pub struct LayoutOptions {
     /// Leave windows that are already lined up where they are, and only give the
     /// new ones the free cells (for a client that opens while the layout is on).
     pub append: bool,
+    /// A saved workspace explicitly orders the selected windows.
+    pub ordered: bool,
     /// Recalculate every window's size/slot (fit mode) but keep the undo baseline
     /// and never pull fullscreen/maximized windows back in.
     pub reflow: bool,
@@ -50,6 +52,7 @@ impl LayoutOptions {
             gap: self.gap.min(64),
             ids: self.ids.clone(),
             append: self.append,
+            ordered: self.ordered,
             reflow: self.reflow,
         }
     }
@@ -98,6 +101,13 @@ pub fn pids_for(running: &[(String, u32)], ids: &[String]) -> Vec<u32> {
         .collect()
 }
 
+fn layout_pids(mut tracked: Vec<(String, u32)>, options: &LayoutOptions) -> Vec<u32> {
+    if options.ordered {
+        tracked.sort_by_key(|(id, _)| options.ids.iter().position(|key| key == id));
+    }
+    pids_for(&tracked, &options.ids)
+}
+
 /// Lines the running windows up as `options` say (`on`), or puts them back as
 /// they were. PIDs that no longer exist (or belong to the hidden home/tray
 /// launcher, which has no game window) are skipped before the helper sees them.
@@ -112,7 +122,7 @@ pub async fn layout(app: &AppHandle, state: &AppState, on: bool, options: Layout
         if let Some(alive) = &alive {
             tracked.retain(|(_, pid)| alive.contains(pid) && !home.contains(pid));
         }
-        let pids = pids_for(&tracked, &options.ids);
+        let pids = layout_pids(tracked, &options);
         if pids.is_empty() {
             return json!({ "ok": false, "error": "No running accounts to lay out" });
         }
@@ -159,11 +169,17 @@ mod tests {
     }
 
     #[test]
+    fn workspace_order_skips_missing_and_repeated_ids() {
+        let opts = LayoutOptions { ordered: true, ids: vec!["c".into(), "gone".into(), "a".into(), "c".into()], ..Default::default() };
+        assert_eq!(layout_pids(vec![("a".into(), 1), ("b".into(), 2), ("c".into(), 3)], &opts), vec![3,1]);
+    }
+
+    #[test]
     fn options_arrive_from_the_page_in_camel_case() {
         let o: LayoutOptions =
             serde_json::from_str(r#"{"w":480,"h":270,"corner":2,"gap":4,"ids":["x"],"append":true}"#)
                 .unwrap();
-        assert_eq!(o, LayoutOptions { w: 480, h: 270, corner: 2, gap: 4, ids: vec!["x".into()], append: true });
+        assert_eq!(o, LayoutOptions { w: 480, h: 270, corner: 2, gap: 4, ids: vec!["x".into()], append: true, reflow: false, ordered: false });
         let empty: LayoutOptions = serde_json::from_str("{}").unwrap();
         assert_eq!(empty, LayoutOptions::default());
     }

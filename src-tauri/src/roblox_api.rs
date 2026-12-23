@@ -377,12 +377,49 @@ async fn get_json(state: &AppState, url: &str, cookie: &str) -> Option<Value> {
     res.json::<Value>().await.ok()
 }
 
+// A Roblox server invitation identifies the game indirectly, unlike /games/<id>.
+fn server_invite_code(target: &str) -> Option<String> {
+    let target = target.trim();
+    let url = if target.contains("://") {
+        url::Url::parse(target).ok()?
+    } else {
+        url::Url::parse(&format!("https://{}", target)).ok()?
+    };
+    if !matches!(url.scheme(), "http" | "https")
+        || !matches!(url.host_str()?, "roblox.com" | "www.roblox.com")
+        || !url
+            .path()
+            .trim_end_matches('/')
+            .eq_ignore_ascii_case("/share")
+    {
+        return None;
+    }
+    let mut code = None;
+    for (key, value) in url.query_pairs() {
+        if key.eq_ignore_ascii_case("type") && !value.eq_ignore_ascii_case("Server") {
+            return None;
+        }
+        if key.eq_ignore_ascii_case("code") && !value.trim().is_empty() {
+            code = Some(value.into_owned());
+        }
+    }
+    code
+}
+
 pub async fn get_game_name(
     state: &AppState,
     place_id_or_target: &str,
     cookie: &str,
 ) -> Option<String> {
-    let place_id = extract_place_id(place_id_or_target)?;
+    let place_id = match extract_place_id(place_id_or_target) {
+        Some(id) => id,
+        None => {
+            let code = server_invite_code(place_id_or_target)?;
+            resolve_share_link(state, &code, cookie, None)
+                .await
+                .place_id?
+        }
+    };
     let url = format!(
         "https://games.roblox.com/v1/games/multiget-place-details?placeIds={}",
         place_id
@@ -755,6 +792,25 @@ mod tests {
             extract_place_id("https://www.roblox.com/games/start?placeId=1818"),
             Some("1818".into())
         );
+    }
+
+    #[test]
+    fn game_name_recognizes_only_server_invitations() {
+        for link in [
+            "https://www.roblox.com/share?code=example&type=Server",
+            "roblox.com/share/?type=server&code=example",
+            "www.roblox.com/share?code=example",
+        ] {
+            assert_eq!(server_invite_code(link).as_deref(), Some("example"));
+        }
+        for link in [
+            "www.roblox.com/share?code=example&type=Profile",
+            "www.roblox.com/share?code=",
+            "www.roblox.com/games/123?code=example",
+            "www.roblox.com.example.org/share?code=example",
+        ] {
+            assert_eq!(server_invite_code(link), None);
+        }
     }
 
     #[test]
@@ -1134,28 +1190,6 @@ mod tests {
         assert_eq!(ticket, "ticket-after-fix");
         assert_auth_requests(&requests, 2);
     }
-}
-
-// Same CORS gap as roblox.com above -- see altgen.me/docs/generate-accounts.
-pub async fn altgen_generate(
-    state: &AppState,
-    api_key: &str,
-    quantity: i64,
-) -> Result<Value, String> {
-    let body = serde_json::json!({ "type": "ROBLOX_NORMAL", "quantity": quantity.clamp(1, 100) });
-    let res = state
-        .http
-        .post("https://api.altgen.me/api/v1/generate")
-        .header("Authorization", format!("Bearer {}", api_key))
-        .header("Content-Type", "application/json")
-        .timeout(Duration::from_secs(15))
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let status = res.status().as_u16();
-    let data: Value = res.json().await.unwrap_or(Value::Null);
-    Ok(serde_json::json!({ "status": status, "data": data }))
 }
 
 // ---- follow user ----
