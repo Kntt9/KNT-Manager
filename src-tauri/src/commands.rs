@@ -39,6 +39,8 @@ fn settings_save_inner(state: &AppState, data: Map<String, Value>) -> bool {
     s.remove("webhook");
     s.remove("screenshotsEnabled");
     let multi_instance = data.get("multiInstance").cloned();
+    let priority = data.get("lowPriorityMultiInstance").and_then(Value::as_bool)
+        .filter(|enabled| *enabled != s.get("lowPriorityMultiInstance").and_then(Value::as_bool).unwrap_or(true));
     let protect_sign_in_changed = data.contains_key("protectSignIn") || multi_instance.is_some();
     let antiafk = data.get("antiAfk").cloned();
     let antiafk_interval_changed = data.contains_key("antiAfkInterval") || data.contains_key("antiAfkKey");
@@ -47,6 +49,9 @@ fn settings_save_inner(state: &AppState, data: Map<String, Value>) -> bool {
         s.insert(k, v);
     }
     if crate::settings::try_save_settings(&s).is_err() { return false; }
+    if let Some(enabled) = priority {
+        crate::native::update_priority(state, enabled);
+    }
     if let Some(Value::Bool(on)) = multi_instance {
         // Releases/re-acquires the mutex inside the one helper process --
         // toggling this no longer starts or kills anything.
@@ -314,12 +319,13 @@ pub async fn genhistory_clear(app: AppHandle) -> bool {
 // ---- fflags / fps ----
 #[tauri::command]
 pub fn fflag_read() -> Value {
-    match crate::native::get_fflag_path() {
-        Some(p) if p.exists() => std::fs::read_to_string(&p)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| Value::Object(Map::new())),
-        _ => Value::Object(Map::new()),
+    let Some(path) = crate::native::get_fflag_path() else {
+        return Value::Null;
+    };
+    match std::fs::read_to_string(path) {
+        Ok(data) => serde_json::from_str(&data).unwrap_or(Value::Null),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Value::Object(Map::new()),
+        Err(_) => Value::Null,
     }
 }
 
@@ -390,6 +396,9 @@ pub fn fps_write(cap: f64) -> Value {
         )
         .to_string()
     };
+    if !FPS_CAP_RE.is_match(&new_xml) {
+        return serde_json::json!({ "ok": false, "error": "Invalid GlobalBasicSettings_13.xml" });
+    }
     // Some bootstrappers mark this file read-only for their own FPS
     // unlocker -- clear it so our write isn't silently blocked.
     if let Ok(meta) = std::fs::metadata(&p) {
@@ -606,8 +615,8 @@ pub async fn roblox_layout(
 }
 
 #[tauri::command]
-pub async fn roblox_trim_memory(app: AppHandle, state: State<'_, AppState>) -> Result<Value, ()> {
-    Ok(crate::native::trim_roblox_memory(&app, &state).await)
+pub async fn roblox_trim_memory(app: AppHandle, state: State<'_, AppState>, automatic: Option<bool>) -> Result<Value, ()> {
+    Ok(crate::native::trim_roblox_memory(&app, &state, automatic.unwrap_or(false)).await)
 }
 
 #[tauri::command]
@@ -997,26 +1006,26 @@ pub async fn background_pick(app: AppHandle) -> Result<Value, ()> {
         .and_then(|e| e.to_str())
         .unwrap_or("png")
         .to_ascii_lowercase();
-    let safe_ext = match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" => ext,
-        _ => "png".to_string(),
-    };
-    let name = format!("background.{}", safe_ext);
+
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+        return Ok(serde_json::json!({ "ok": false }));
+    }
+    if path.metadata().is_ok_and(|m| m.len() > 10 * 1024 * 1024) {
+        return Ok(serde_json::json!({ "ok": false, "tooLarge": true }));
+    }
+    // Alternate slots so a failed decode or settings write preserves the selected file.
+    let settings = crate::settings::load_settings();
+    let current = settings.get("backgroundImage").and_then(Value::as_str).unwrap_or("");
+    let slot = if current.starts_with("background.") { "background-next" } else { "background" };
+    let name = format!("{slot}.{ext}");
     let dest = crate::paths::app_data_dir().join(&name);
-    if let Ok(entries) = std::fs::read_dir(crate::paths::app_data_dir()) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
-                if n.starts_with("background.") && p != dest {
-                    let _ = std::fs::remove_file(p);
-                }
-            }
-        }
+    if path.canonicalize().ok().is_some_and(|p| Some(p) == dest.canonicalize().ok()) {
+        return Ok(read_background_file(name));
     }
     let dest_for_copy = dest.clone();
     let copy_res = tokio::task::spawn_blocking(move || std::fs::copy(&path, &dest_for_copy).map(|_| ())).await;
     match copy_res {
-        Ok(Ok(())) => Ok(serde_json::json!({ "ok": true, "file": name })),
+        Ok(Ok(())) => Ok(read_background_file(name)),
         Ok(Err(e)) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() })),
         Err(e) => Ok(serde_json::json!({ "ok": false, "error": e.to_string() })),
     }
@@ -1033,7 +1042,15 @@ pub fn background_read() -> Value {
     if file.is_empty() {
         return serde_json::json!({ "ok": true, "dataUrl": "", "file": "" });
     }
-    if file.contains('/') || file.contains('\\') || file.contains("..") {
+    read_background_file(file)
+}
+
+fn read_background_file(file: String) -> Value {
+    let valid = file.split_once('.').is_some_and(|(slot, ext)| {
+        matches!(slot, "background" | "background-next")
+            && matches!(ext, "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp")
+    });
+    if !valid {
         return serde_json::json!({ "ok": false, "error": "Invalid background file name" });
     }
     let path = crate::paths::app_data_dir().join(&file);
@@ -1061,22 +1078,12 @@ pub fn background_read() -> Value {
 
 #[tauri::command]
 pub fn background_clear() -> Value {
-    let s = crate::settings::load_settings();
-    let file = s
-        .get("backgroundImage")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    if !file.is_empty() && !file.contains('/') && !file.contains('\\') && !file.contains("..") {
-        let path = crate::paths::app_data_dir().join(&file);
-        let _ = std::fs::remove_file(path);
-    }
-    if let Ok(entries) = std::fs::read_dir(crate::paths::app_data_dir()) {
-        for e in entries.flatten() {
-            let p = e.path();
-            if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
-                if n.starts_with("background.") {
-                    let _ = std::fs::remove_file(p);
+    let dir = crate::paths::app_data_dir();
+    for slot in ["background", "background-next"] {
+        for ext in ["png", "jpg", "jpeg", "webp", "gif", "bmp"] {
+            if let Err(error) = std::fs::remove_file(dir.join(format!("{slot}.{ext}"))) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    return serde_json::json!({ "ok": false });
                 }
             }
         }

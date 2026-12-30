@@ -1,5 +1,14 @@
 # KNT Manager
 
+## 3.1.0
+
+- Painel simplificado, com atalhos quando não há sessões e uma tabela de consumo por conta durante o uso.
+- Edição de conta reorganizada, descrição expansível nos cartões e categoria sobre a capa.
+- Agora é possível apagar o ID em Definir jogo e salvar para voltar ao início do Roblox.
+- Mixer com entrada numérica, ajustes de desempenho revisados e categorias sem seções recolhíveis.
+- Cabeçalho KNT integrado aos temas, melhorias na troca de cores e na imagem de fundo.
+- Mais opções para personalizar nomes no gerador e suporte ao cadastro em etapas.
+
 ## 3.0.0
 
 - Novo painel com sessões em andamento, gráficos de desempenho e uso por conta.

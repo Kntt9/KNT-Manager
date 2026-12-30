@@ -43,7 +43,7 @@ function installGamePicker() {
     <div id="game-picker-grid" class="game-picker-grid"></div>
     <label class="game-picker-target" for="game-picker-target"><span data-i18n="rework.pickerTarget"></span><input class="sr-input" id="game-picker-target" autocomplete="off" spellcheck="false"/></label>
     <div id="game-picker-chosen" class="game-picker-chosen" aria-live="polite"></div>
-    <p class="game-picker-hint" data-i18n="rework.pickerHint"></p>
+    <p id="game-picker-hint" class="game-picker-hint" data-i18n="rework.pickerHint"></p>
     <div class="modal-actions"><button class="btn btn-ghost" id="game-picker-cancel" data-i18n="common.cancel"></button><button class="btn btn-primary" id="game-picker-apply" data-i18n="rework.pickerTitle" disabled></button></div>
   </div>`;
   document.body.append(overlay);
@@ -67,7 +67,7 @@ function openGamePicker(ids) {
   const targets=[...new Set(ids)].filter(id=>accounts.some(account=>account.id===id));
   if (!targets.length) {toast(t('batch.none'),'err');return;}
   const account=targets.length===1 ? accounts.find(a=>a.id===targets[0]) : null;
-  showGamePicker({ids:targets,target:account?.gameTarget || '',
+  showGamePicker({ids:targets,canRemove:!!account?.gameTarget,target:account?.gameTarget || '',
     caption:account ? t('rework.pickerFor',{name:account.nickname || account.username}) : t('rework.pickerMany',{n:targets.length})});
 }
 function openGroupGamePicker(id) {
@@ -122,8 +122,13 @@ async function loadGamePicker() {
 }
 function updateGamePickerSelection() {
   const state=_gamePicker;
-  document.getElementById('game-picker-apply').disabled=state.busy || !validGameTarget(state.target);
-  document.getElementById('game-picker-chosen').textContent=state.target ? (validGameTarget(state.target) ? t('rework.gameChosen',{name:state.selected?.name || state.target}) : t('rework.targetInvalid')) : t('rework.pickGame');
+  const removing = state.canRemove && !state.target;
+  const apply = document.getElementById('game-picker-apply');
+  const hint = document.getElementById('game-picker-hint');
+  if (hint) hint.hidden = !!removing;
+  apply.disabled = state.busy || (!removing && !validGameTarget(state.target));
+  apply.textContent = t(removing ? 'rework.removeGame' : 'rework.pickerTitle');
+  document.getElementById('game-picker-chosen').textContent=state.target ? (validGameTarget(state.target) ? t('rework.gameChosen',{name:state.selected?.name || state.target}) : t('rework.targetInvalid')) : t(removing ? 'rework.returnHome' : 'rework.pickGame');
   document.querySelectorAll('[data-game-index]').forEach(button=>button.setAttribute('aria-pressed',String(String(state.games[Number(button.dataset.gameIndex)]?.placeId)===state.target)));
 }
 async function saveGameDestinations(ids, target) {
@@ -141,7 +146,9 @@ async function saveGameDestinations(ids, target) {
 }
 async function applyGamePicker() {
   const state=_gamePicker;
-  if (!state || state.busy || !validGameTarget(state.target)) return;
+  if (!state || state.busy) return;
+  const removing = state.canRemove && !state.target;
+  if (!removing && !validGameTarget(state.target)) return;
   state.busy=true;state.sequence++;clearTimeout(state.timer);
   const overlay=document.getElementById('m-game-picker');
   overlay.querySelectorAll('input,button').forEach(el=>el.disabled=true);
@@ -158,7 +165,8 @@ async function applyGamePicker() {
   apply.textContent=t('rework.pickerTitle');updateGamePickerSelection();
   if (state.groupId) {
     if (saved) toast(t('rework.groupGameSet'),'ok');
-  } else toast(t('batch.gameSet',{ok:result.ok,total}),saved ? 'ok' : 'err');
+  } else if (removing && saved) toast(t('rework.gameRemoved'),'ok');
+  else toast(t('batch.gameSet',{ok:result.ok,total}),saved ? 'ok' : 'err');
   if (saved) closeModal('m-game-picker');
   else {
     if (!state.groupId) {

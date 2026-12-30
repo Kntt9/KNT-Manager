@@ -45,7 +45,7 @@
     instanceMetrics: () => invoke('instance_metrics'),
     layoutWindows: (on, options) => invoke('roblox_layout', { on, options: options || null }),
     syncInstances: () => invoke('roblox_sync_instances'),
-    trimRobloxMemory: () => invoke('roblox_trim_memory'),
+    trimRobloxMemory: (automatic = false) => invoke('roblox_trim_memory', { automatic }),
     trimAccountMemory: (id) => invoke('roblox_trim_account_memory', { id }),
     setAccountPriority: (id, priority) => invoke('roblox_set_account_priority', { id, priority }),
     onAllRobloxClosed: (cb) => listen('roblox:allClosed', () => cb()),

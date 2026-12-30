@@ -4,7 +4,7 @@
 // autofills the credentials generated in the renderer (username + password)
 // plus a random birthday that is generated right here, at autofill time --
 // never shown in the generator UI. The user still completes the CAPTCHA and
-// submits the form themselves; nothing else is automated.
+// submit the final form themselves. Only the intermediate Continue is clicked.
 //
 // Once Roblox logs the new account in (it does so automatically after a
 // successful signup), the .ROBLOSECURITY cookie is captured exactly like the
@@ -100,92 +100,92 @@ const AUTOFILL_TEMPLATE: &str = r#"(function () {
     return true;
   }
 
-  function fireReactChange(el) {
-    for (var ki = 0; ki < Object.keys(el).length; ki += 1) {
-      var key = Object.keys(el)[ki];
-      if (key.indexOf('reactProps') !== -1 || key.indexOf('reactEventHandlers') !== -1) {
-        var props = el[key];
-        if (props && typeof props.onChange === 'function') {
-          props.onChange({ target: el, currentTarget: el });
-          return true;
+  const birthday = creds.birthday;
+  const months = 'janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro'.split(' ');
+  const dateParts = [
+    { id: 'YearDropdown', label: /year|ano|bday-year/i, values: [birthday.year] },
+    { id: 'MonthDropdown', label: /month|mês|mes|bday-month/i,
+      values: [birthday.monthFull, birthday.month, months[birthday.monthIndex - 1], String(birthday.monthIndex), String(birthday.monthIndex).padStart(2, '0')] },
+    { id: 'DayDropdown', label: /daydropdown|birthdayday|dayofbirth|\bday\b|dia|bday-day/i, values: [birthday.day, birthday.dayPadded] }
+  ];
+  const visible = el => el && el.getClientRects().length && !el.disabled;
+  const normalize = text => String(text || '').trim().toLowerCase();
+  const matches = (part, value) => part.values.some(option => normalize(option) === normalize(value));
+  const completed = new Set();
+  let pending = null;
+  let advanced = false;
+
+  function pickBirthday(root) {
+    const controls = Array.from(root.querySelectorAll('select, [role="combobox"], button[aria-haspopup="listbox"]')).filter(visible);
+    for (const part of dateParts) {
+      const el = controls.find(control => control.id === part.id ||
+        part.label.test([control.name, control.id, control.autocomplete, control.getAttribute('aria-label'),
+          control.tagName === 'SELECT' ? control.selectedOptions?.[0]?.text : control.textContent].join(' ')));
+      if (!el) {
+        if (completed.has(part)) continue;
+        return false;
+      }
+      if (el.tagName === 'SELECT') {
+        const options = Array.from(el.options).filter(option => !option.disabled);
+        const option = options.find(item => matches(part, item.text)) ||
+          options.find(item => matches(part, item.value));
+        if (!option) return false;
+        if (!option.selected) {
+          el.selectedIndex = option.index;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          return false;
         }
+      } else if (!matches(part, el.textContent) && !completed.has(part)) {
+        if (pending !== el) {
+          pending = el;
+          el.click();
+          return false;
+        }
+        const option = Array.from(document.querySelectorAll('[role="option"]'))
+          .find(item => visible(item) && matches(part, item.textContent));
+        if (!option) return false;
+        option.click();
+        completed.add(part);
+        pending = null;
+        return false;
       }
     }
-    var fiberKey = Object.keys(el).find(function (k) {
-      return k.indexOf('__reactFiber$') === 0 || k.indexOf('__reactInternalInstance$') === 0;
-    });
-    if (fiberKey) {
-      var fiber = el[fiberKey];
-      while (fiber) {
-        if (fiber.memoizedProps && typeof fiber.memoizedProps.onChange === 'function') {
-          fiber.memoizedProps.onChange({ target: el, currentTarget: el });
-          return true;
-        }
-        fiber = fiber.return;
+    return true;
+  }
+
+  function tryFill() {
+    if (location.origin !== 'https://www.roblox.com' ||
+        !/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:createaccount|signup)(?:\/|$)/i.test(location.pathname)) return false;
+    const user = Array.from(document.querySelectorAll(
+      '#signup-username, input[name="username" i], input[autocomplete="username"], input[placeholder*="real" i], input[id*="username" i], input[aria-label*="usuário" i], input[aria-label*="username" i]'
+    )).find(visible);
+    const root = user?.closest('form') || document;
+    const passwords = Array.from(root.querySelectorAll('input[type="password"], input[autocomplete="new-password"]'))
+      .filter(el => visible(el) && el.autocomplete !== 'current-password');
+    if (user && !user.value) setNativeValue(user, creds.username);
+    if (user && user.value !== creds.username) return false;
+    if (passwords.length && (user || advanced || passwords[0].autocomplete === 'new-password')) {
+      for (const field of passwords) {
+        if (!field.value) setNativeValue(field, creds.password);
       }
+      return advanced || !user || pickBirthday(root);
+    }
+    if (advanced || !user || !pickBirthday(root)) return false;
+    const next = Array.from(root.querySelectorAll('button')).find(button =>
+      visible(button) && button.getAttribute('aria-disabled') !== 'true' &&
+      /^(continuar|continue)$/i.test(button.textContent.trim()));
+    if (next && !root.querySelector('[aria-invalid="true"]')) {
+      advanced = true;
+      next.click();
     }
     return false;
   }
 
-  function setSelect(el, values, indexHint) {
-    if (!el) return false;
-    var candidates = Array.isArray(values) ? values : [values];
-    var found = false;
-    for (var ci = 0; ci < candidates.length && !found; ci += 1) {
-      var wanted = String(candidates[ci]);
-      for (var i = 0; i < el.options.length; i += 1) {
-        var opt = el.options[i];
-        if (opt.value === wanted || opt.text === wanted || String(opt.textContent || '').trim() === wanted) {
-          el.selectedIndex = i;
-          opt.selected = true;
-          found = true;
-          break;
-        }
-      }
-    }
-    if (!found && indexHint != null && el.options[indexHint]) {
-      el.selectedIndex = indexHint;
-      el.options[indexHint].selected = true;
-      found = true;
-    }
-    if (!found) return false;
-    fireReactChange(el);
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  }
-
-  function pickBirthday() {
-    var monthEl = document.querySelector('#MonthDropdown');
-    var dayEl = document.querySelector('#DayDropdown');
-    var yearEl = document.querySelector('#YearDropdown');
-    if (!monthEl || !dayEl || !yearEl || !creds.birthday) return false;
-    var ok = true;
-    ok = setSelect(monthEl, [creds.birthday.month, creds.birthday.monthFull], creds.birthday.monthIndex) && ok;
-    ok = setSelect(dayEl, [creds.birthday.dayPadded, creds.birthday.day], creds.birthday.dayIndex) && ok;
-    ok = setSelect(yearEl, [creds.birthday.year], null) && ok;
-    return ok;
-  }
-
-  function tryFill() {
-    var filled = 0;
-    if (pickBirthday()) filled += 1;
-    var usernameEl = document.querySelector('#signup-username') || document.querySelector('input[name="username"]');
-    var passwordEl = document.querySelector('#signup-password') || document.querySelector('input[name="password"]');
-    var confirmEl = document.querySelector('#signup-password-confirm') || document.querySelector('input[name="passwordConfirm"]') || document.querySelector('input[autocomplete="new-password"]:not(#signup-password)');
-    if (setNativeValue(usernameEl, creds.username)) filled += 1;
-    if (setNativeValue(passwordEl, creds.password)) filled += 1;
-    if (creds.password && confirmEl && confirmEl !== passwordEl) setNativeValue(confirmEl, creds.password);
-    return filled;
-  }
-
-  tryFill();
-  var attempts = 0;
-  var timer = setInterval(function () {
-    attempts += 1;
-    var filled = tryFill();
-    if (filled >= 3 || attempts >= 60) clearInterval(timer);
-  }, 500);
+  let attempts = 0;
+  const timer = setInterval(function () {
+    if (++attempts > 120 || tryFill()) clearInterval(timer);
+  }, 400);
 })();"#;
 
 fn build_autofill_script(username: &str, password: &str, month: u32, day: u32, year: u32) -> String {

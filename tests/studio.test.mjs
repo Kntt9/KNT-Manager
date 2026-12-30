@@ -7,7 +7,8 @@ const html = readFileSync(new URL('index.html',src),'utf8');
 
 test('every desktop workspace keeps a labelled navigation button and target',()=>{
   const names = ['dashboard','accounts','packages','charts','mixer','history','settings',
-    'logs','tools','generator','tracking','exploits','credits'];
+    'logs','tools','generator','tracking','exploits'];
+  assert.doesNotMatch(html, /id="(?:nav|page)-credits"/);
   const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
   for (const name of names) {
     const matches = buttons.filter(([,attrs])=>attrs.includes('id="nav-'+name+'"'));

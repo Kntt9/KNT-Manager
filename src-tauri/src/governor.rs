@@ -49,6 +49,7 @@ pub struct Policy {
     pub bg_eco: bool,
     /// Minutes between memory trims of clients that aren't in front. 0 = never.
     pub bg_trim_min: u32,
+    pub ram_mb: u64,
     pub fair: bool,
     pub spread: bool,
     pub throttle: bool,
@@ -64,33 +65,35 @@ fn pick(v: Option<i64>, allowed: &[u32], default: u32) -> u32 {
         .unwrap_or(default)
 }
 
-fn mb_setting(key: &str, default: u64) -> u64 {
-    crate::settings::get_i64(key)
+fn mb_setting(value: Option<i64>, default: u64) -> u64 {
+    value
         .and_then(|n| u64::try_from(n).ok())
         .filter(|n| (512..=1_048_576).contains(n))
         .unwrap_or(default)
 }
 
 impl Policy {
-    pub fn from_settings() -> Self {
-        let get = |k| crate::settings::get_i64(k);
+    fn from_settings(settings: &serde_json::Map<String, serde_json::Value>) -> Self {
+        let get = |k: &str| settings.get(k).and_then(|v| v.as_i64());
+        let enabled = |k: &str, default| settings.get(k).and_then(|v| v.as_bool()).unwrap_or(default);
         Policy {
-            adaptive: crate::settings::get_bool("adaptiveLimits", false),
+            adaptive: enabled("adaptiveLimits", false),
             bg_cpu: pick(get("bgCpuLimit"), &BG_CPU_CHOICES, 25),
-            bg_eco: crate::settings::get_bool("bgEfficiency", true),
+            bg_eco: enabled("bgEfficiency", true),
             bg_trim_min: pick(get("bgTrimMin"), &BG_TRIM_CHOICES, 0),
-            fair: crate::settings::get_bool("fairCpuCap", false),
-            spread: crate::settings::get_bool("spreadCores", false),
-            throttle: crate::settings::get_bool("throttleHighMem", false),
-            throttle_mb: mb_setting("throttleMemMb", 4096),
+            ram_mb: mb_setting(get("ramLimitMb"), 0).min(16384),
+            fair: enabled("fairCpuCap", false),
+            spread: enabled("spreadCores", false),
+            throttle: enabled("throttleHighMem", false),
+            throttle_mb: mb_setting(get("throttleMemMb"), 4096),
             throttle_cpu: pick(get("throttleCpu"), &THROTTLE_CPU_CHOICES, 5),
-            restart: crate::settings::get_bool("restartHighMem", false),
-            restart_mb: mb_setting("restartMemMb", 6144),
+            restart: enabled("restartHighMem", false),
+            restart_mb: mb_setting(get("restartMemMb"), 6144),
         }
     }
 
     fn idle(&self) -> bool {
-        !(self.adaptive || self.fair || self.spread || self.throttle || self.restart)
+        !(self.adaptive || self.fair || self.spread || self.throttle || self.restart || self.ram_mb > 0)
     }
 }
 
@@ -107,6 +110,7 @@ pub struct Client {
 /// What one client should have right now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Want {
+    pub ram_mb: u64,
     /// Percent of the whole CPU, 100 = no cap.
     pub cap: u32,
     pub eco: bool,
@@ -115,7 +119,7 @@ pub struct Want {
 }
 
 impl Want {
-    pub const NONE: Want = Want { cap: 100, eco: false, mask: None };
+    pub const NONE: Want = Want { ram_mb: 0, cap: 100, eco: false, mask: None };
 }
 
 /// The cores for client `i` of `n`: its own block of cores when there are enough,
@@ -166,6 +170,7 @@ pub fn decide(p: &Policy, clients: &[Client], throttled: &mut HashSet<u32>, core
         out.push((
             c.pid,
             Want {
+                ram_mb: p.ram_mb,
                 cap,
                 eco: p.adaptive && p.bg_eco && !c.front,
                 mask: if p.spread { core_mask(i, n, cores) } else { None },
@@ -177,8 +182,16 @@ pub fn decide(p: &Policy, clients: &[Client], throttled: &mut HashSet<u32>, core
 
 // ---- Windows ----
 
+#[derive(Clone, Copy, Default)]
+struct WorkingSet {
+    min: usize,
+    max: usize,
+    flags: u32,
+}
+
 #[cfg(windows)]
 mod sys {
+    use super::WorkingSet;
     use std::collections::HashMap;
     use std::ffi::c_void;
     use windows::core::PCWSTR;
@@ -268,6 +281,43 @@ mod sys {
         }
     }
 
+    pub(super) fn set_ram(originals: &mut HashMap<u32, WorkingSet>, pid: u32, mb: u64) -> Result<(), String> {
+        use windows::Win32::System::Memory::{
+            GetProcessWorkingSetSizeEx, SetProcessWorkingSetSizeEx, SETPROCESSWORKINGSETSIZEEX_FLAGS,
+            QUOTA_LIMITS_HARDWS_MAX_ENABLE, QUOTA_LIMITS_HARDWS_MAX_DISABLE,
+        };
+        use windows::Win32::System::Threading::PROCESS_QUERY_INFORMATION;
+        let bytes = usize::try_from(mb * 1024 * 1024).map_err(|_| "RAM limit out of range")?;
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, false, pid)
+                .map_err(|e| e.to_string())?;
+            let mut original = originals.get(&pid).copied().unwrap_or_default();
+            if !originals.contains_key(&pid) {
+                let read = GetProcessWorkingSetSizeEx(handle, &mut original.min, &mut original.max, &mut original.flags);
+                if let Err(error) = read.ok() {
+                    let _ = CloseHandle(handle);
+                    return Err(error.to_string());
+                }
+            }
+            let (max, flags) = if mb > 0 {
+                (bytes, QUOTA_LIMITS_HARDWS_MAX_ENABLE)
+            } else if original.flags & QUOTA_LIMITS_HARDWS_MAX_ENABLE.0 != 0 {
+                (original.max, SETPROCESSWORKINGSETSIZEEX_FLAGS(original.flags))
+            } else {
+                (original.max, QUOTA_LIMITS_HARDWS_MAX_DISABLE)
+            };
+            let result = SetProcessWorkingSetSizeEx(handle, original.min.min(max), max, flags);
+            let _ = CloseHandle(handle);
+            result.map_err(|e| e.to_string())?;
+            if mb == 0 {
+                originals.remove(&pid);
+            } else {
+                originals.insert(pid, original);
+            }
+            Ok(())
+        }
+    }
+
     pub fn set_eco(pid: u32, on: bool) -> Result<(), String> {
         unsafe {
             let h = OpenProcess(PROCESS_SET_INFORMATION, false, pid)
@@ -329,6 +379,9 @@ mod sys {
         Err("Windows only".into())
     }
     pub fn forget(_: &mut HashMap<u32, isize>, _: u32) {}
+    pub(super) fn set_ram(_: &mut HashMap<u32, super::WorkingSet>, _: u32, _: u64) -> Result<(), String> {
+        Err("Windows only".into())
+    }
     pub fn set_eco(_: u32, _: bool) -> Result<(), String> {
         Err("Windows only".into())
     }
@@ -414,6 +467,7 @@ pub(crate) fn forget_loading(pid: u32) {
 
 #[derive(Default)]
 struct Gov {
+    original_ram: HashMap<u32, WorkingSet>,
     /// What each client has now (only clients that differ from the default).
     applied: HashMap<u32, Want>,
     jobs: HashMap<u32, isize>,
@@ -423,7 +477,7 @@ struct Gov {
     last_restart: HashMap<String, Instant>,
     last_trim: HashMap<u32, Instant>,
     /// Clients Windows already refused something for, so it is logged once.
-    refused: HashSet<u32>,
+    refused: HashSet<(u32, &'static str)>,
 }
 
 static GOV: Lazy<Mutex<Gov>> = Lazy::new(|| Mutex::new(Gov::default()));
@@ -434,32 +488,43 @@ fn gov() -> std::sync::MutexGuard<'static, Gov> {
 
 /// Puts one client from `from` to `to`, step by step; a step Windows refuses is
 /// logged once and doesn't hold up the rest.
-fn apply(g: &mut Gov, app: &AppHandle, account: &str, pid: u32, from: Want, to: Want) {
-    let fail = |what: &str, e: String, g: &mut Gov| {
-        if g.refused.insert(pid) {
+fn apply(g: &mut Gov, app: &AppHandle, account: &str, pid: u32, from: Want, mut to: Want) -> Want {
+    let mut fail = |what: &'static str, e: String| {
+        if g.refused.insert((pid, what)) {
             emit_log(app, "warn", "system", &format!("{what} not applied: {e}"), Some(json!({ "accountId": account, "pid": pid })));
         }
     };
+    if to.ram_mb != from.ram_mb {
+        if let Err(e) = sys::set_ram(&mut g.original_ram, pid, to.ram_mb) {
+            fail("RAM limit", e);
+            to.ram_mb = from.ram_mb;
+        }
+    }
     if to.cap != from.cap {
         if let Err(e) = sys::set_cap(&mut g.jobs, pid, to.cap) {
-            fail("CPU limit", e, g);
+            fail("CPU limit", e);
+            to.cap = from.cap;
         }
     }
     if to.eco != from.eco {
         if let Err(e) = sys::set_eco(pid, to.eco) {
-            fail("Efficiency mode", e, g);
+            fail("Efficiency mode", e);
+            to.eco = from.eco;
         }
     }
     if to.mask != from.mask {
         if let Err(e) = sys::set_affinity(pid, to.mask) {
-            fail("Core spreading", e, g);
+            fail("Core spreading", e);
+            to.mask = from.mask;
         }
     }
+    to
 }
 
 /// One pass. Returns the accounts to restart for being over the size.
 fn step(app: &AppHandle, state: &AppState) -> Vec<(String, u64)> {
-    let policy = Policy::from_settings();
+    let Ok(settings) = crate::settings::try_load_settings() else { return Vec::new() };
+    let policy = Policy::from_settings(&settings);
     let running: Vec<(String, u32)> = state
         .account_pids
         .lock()
@@ -475,9 +540,10 @@ fn step(app: &AppHandle, state: &AppState) -> Vec<(String, u64)> {
     for pid in gone {
         sys::forget(&mut g.jobs, pid);
         g.applied.remove(&pid);
-        g.refused.remove(&pid);
+        g.original_ram.remove(&pid);
         forget_loading(pid);
     }
+    g.refused.retain(|(pid, _)| live.contains(pid));
     g.last_trim.retain(|p, _| live.contains(p));
     let ids: HashSet<&str> = running.iter().map(|(id, _)| id.as_str()).collect();
     g.over.retain(|id, _| ids.contains(id.as_str()));
@@ -505,11 +571,14 @@ fn step(app: &AppHandle, state: &AppState) -> Vec<(String, u64)> {
     for (pid, want) in wants {
         let from = g.applied.get(&pid).copied().unwrap_or(Want::NONE);
         if from != want {
-            apply(&mut g, app, &id_of(pid), pid, from, want);
-            if want == Want::NONE {
+            let applied = apply(&mut g, app, &id_of(pid), pid, from, want);
+            if applied == want {
+                g.refused.retain(|(p, _)| *p != pid);
+            }
+            if applied == Want::NONE {
                 g.applied.remove(&pid);
             } else {
-                g.applied.insert(pid, want);
+                g.applied.insert(pid, applied);
             }
         }
     }
@@ -523,7 +592,7 @@ fn step(app: &AppHandle, state: &AppState) -> Vec<(String, u64)> {
                 // The first time only starts the clock: nothing is trimmed the
                 // moment the setting is turned on.
                 if g.last_trim.contains_key(&c.pid) {
-                    crate::native::trim_for_governor(c.pid);
+                    crate::native::scheduled_trim(c.pid, true);
                 }
                 g.last_trim.insert(c.pid, Instant::now());
             }
@@ -606,6 +675,9 @@ pub fn release_all() {
     let pids: Vec<u32> = g.applied.keys().copied().collect();
     for pid in pids {
         let from = g.applied.remove(&pid).unwrap_or(Want::NONE);
+        if from.ram_mb != 0 {
+            let _ = sys::set_ram(&mut g.original_ram, pid, 0);
+        }
         if from.cap != 100 {
             let _ = sys::set_cap(&mut g.jobs, pid, 100);
         }
@@ -636,6 +708,7 @@ mod tests {
             bg_cpu: 25,
             bg_eco: true,
             bg_trim_min: 0,
+            ram_mb: 0,
             fair: false,
             spread: false,
             throttle: false,
@@ -655,6 +728,22 @@ mod tests {
     }
 
     #[test]
+    fn ram_limit_works_independently_and_can_be_cleared() {
+        let saved = json!({"ramLimitMb": 2048});
+        let p = Policy::from_settings(saved.as_object().unwrap());
+        assert!(!p.idle());
+        let clients = [client(1, true, 1500), client(2, false, 3000)];
+        let mut t = HashSet::new();
+        for (_, want) in decide(&p, &clients, &mut t, 8) {
+            assert_eq!(want, Want { ram_mb: 2048, ..Want::NONE });
+        }
+        let empty = json!({"ramLimitMb": 0});
+        let off = Policy::from_settings(empty.as_object().unwrap());
+        assert!(off.idle());
+        assert!(decide(&off, &clients, &mut t, 8).iter().all(|(_, w)| *w == Want::NONE));
+    }
+
+    #[test]
     fn nothing_is_asked_when_every_setting_is_off() {
         let mut t = HashSet::new();
         let w = decide(&policy(), &[client(1, false, 9000), client(2, true, 100)], &mut t, 8);
@@ -667,7 +756,7 @@ mod tests {
         let mut t = HashSet::new();
         let w = decide(&p, &[client(1, true, 100), client(2, false, 100)], &mut t, 8);
         assert_eq!(want_of(&w, 1), Want::NONE);
-        assert_eq!(want_of(&w, 2), Want { cap: 10, eco: true, mask: None });
+        assert_eq!(want_of(&w, 2), Want { cap: 10, eco: true, ..Want::NONE });
         // "Off" for the CPU limit still leaves efficiency mode.
         let p = Policy { adaptive: true, bg_cpu: 0, bg_eco: false, ..policy() };
         assert_eq!(want_of(&decide(&p, &[client(2, false, 1)], &mut t, 8), 2), Want::NONE);

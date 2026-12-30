@@ -81,3 +81,28 @@ for (const saved of [true,false]) test(`group picker ${saved ? 'saves only the g
   assert.equal(vm.runInContext('_gamePicker.busy',h),false);
   if(!saved)assert.equal(get('game-picker-status').textContent,'rework.saveError');
 });
+
+test('clearing a saved single-account game allows removal and clears the cached title', async () => {
+  const account = {id:'one', gameTarget:'123'};
+  const cache = {one:'Old game'};
+  const elements = {};
+  const get = id => elements[id] ??= {querySelectorAll:()=>[]};
+  const writes = [];
+  const h = harness({
+    accounts:[account], _gameNameCache:cache,
+    document:{getElementById:get, querySelectorAll:()=>[]},
+    t:key=>key, clearTimeout, toast(){}, render(){}, closeModal(){},
+    api:{updateAccount:async (id,patch) => { writes.push(patch.gameTarget); return {id,...patch}; }}
+  });
+  vm.runInContext('_gamePicker={ids:["one"],target:"",sequence:0,games:[],busy:false,canRemove:true}',h);
+  h.updateGamePickerSelection();
+  assert.equal(get('game-picker-apply').disabled,false);
+  assert.equal(get('game-picker-apply').textContent,'rework.removeGame');
+  await h.applyGamePicker();
+  assert.deepEqual(writes,['']);
+  assert.equal(account.gameTarget,'');
+  assert.equal(cache.one,undefined);
+  vm.runInContext('_gamePicker.canRemove=false',h);
+  h.updateGamePickerSelection();
+  assert.equal(get('game-picker-apply').disabled,true);
+});

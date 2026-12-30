@@ -36,11 +36,71 @@ body.theme-graphite.high-contrast{--t1:white;--t2:#eaf2ff;--t3:#cbdaed;--bd:#a7c
 #nav-kill{border:1px solid var(--bd);background:transparent;font-size:11px;border-radius:var(--r2)}
 #nav-kill:hover{background:var(--rd);border-color:var(--red)}
 #main{background:color-mix(in srgb,var(--bg) 68%,var(--s1));margin:0 14px 14px 0;border:1px solid var(--bd);border-radius:calc(var(--r) + 6px)}
-.page>.ph,#page-accounts>.ph{position:relative;isolation:isolate;background:linear-gradient(110deg,var(--wash),var(--s1) 65%);padding:20px 24px;min-height:89px;gap:12px}
-.page>.ph:before{content:'';position:absolute;inset:0 0 0 auto;width:68%;background:url(current.svg) center/100% 100% no-repeat;mask-image:linear-gradient(90deg,transparent,black 48%,#0005);opacity:.24;z-index:-1;pointer-events:none}
-.ph .ph-title,#page-accounts .ph-title{font:800 25px/1.18 var(--font);letter-spacing:-.04em;color:var(--t1)}
-.ph .ph-sub{font-size:12px;font-weight:500;color:var(--t2);margin-top:5px}
-.ph .ph-title>.material-icons-round{color:var(--ac-h)!important;vertical-align:middle}
+.page>.ph,#page-accounts>.ph{
+  position:relative;
+  isolation:isolate;
+  background:var(--bg);
+  padding:20px 24px;
+  min-height:94px;
+  gap:14px;
+}
+.page>.ph::before{
+  content:"";
+  position:absolute;
+  inset:0 0 0 auto;
+  width:36%;
+  background:repeating-linear-gradient(127deg,transparent 0 31px,currentColor 31px 33px);
+  color:color-mix(in srgb,var(--ac) 55%,var(--header-ink,var(--t1)));
+  mask-image:linear-gradient(90deg,transparent,#000 55%);
+  opacity:.18;
+  pointer-events:none;
+  z-index:-1;
+}
+.page>.ph .page-heading{
+  display:grid;
+  grid-template-columns:88px minmax(0,1fr);
+  align-items:center;
+  column-gap:22px;
+  max-width:100%;
+  min-width:0;
+  color:var(--header-ink,var(--t1));
+}
+.page-heading::before{
+  content:"";
+  grid-row:1 / 3;
+  width:88px;
+  height:40px;
+  background:currentColor;
+  clip-path:path("M0 0H8V19L24 0H34L53 27V10H61V40H52L34 13V35L26 24V12L16 23L33 40H22L8 26V40H0Z M53 0H88V7H76V40H68V7H53Z");
+}
+.page-heading::after{
+  content:"";
+  grid-row:3;
+  grid-column:1;
+  height:3px;
+  width:27px;
+  margin-top:5px;
+  background:color-mix(in srgb,var(--ac) 75%,currentColor);
+}
+.ph .page-heading .ph-title,#page-accounts .page-heading .ph-title{
+  font:800 clamp(20px,2vw,25px)/1.18 var(--font);
+  letter-spacing:-.04em;
+  color:inherit;
+}
+.ph .page-heading .ph-sub{
+  grid-column:2;
+  grid-row:2 / 4;
+  font-size:12px;
+  font-weight:500;
+  color:var(--header-ink,var(--t2));
+  margin-top:5px;
+}
+.ph .page-heading .ph-title>.material-icons-round{display:none}
+@media(max-width:900px){
+  .page>.ph .page-heading{grid-template-columns:62px minmax(0,1fr);column-gap:14px}
+  .page-heading::before{transform:scale(.7);transform-origin:left center}
+  .page-heading::after{margin-top:0;height:2px;width:20px}
+}
 .ph-actions{flex-basis:auto}
 .btn,.btn-out,.group-panel-toggle,.tab-btn,.vt,.nav-item,.account-filter,.group-shortcut,.category-control select{font-family:var(--font)}
 .btn,.btn-out,.group-panel-toggle,.tab-btn{font-weight:700;border-radius:var(--r2)}
@@ -91,7 +151,7 @@ input::placeholder,textarea::placeholder{color:var(--t3)}
 .inspector-avatar,.prev-av,.card-av{border-radius:50%}
 #accounts-main>.batch-bar{background:var(--s1);border-color:var(--rim);box-shadow:var(--shadow-2)}
 /* Shared surfaces */
-:is(.dash-card,.sc,.credit-card,.group-detail,.group-catalog-item,.chart-card,.theme-card,.tracking-account,.gen-hist-item,.exploit-item,.tools-workspace .tool-link){border-radius:var(--r);border:1px solid var(--bd);box-shadow:none}
+:is(.dash-card,.sc,.group-detail,.group-catalog-item,.chart-card,.theme-card,.tracking-account,.gen-hist-item,.exploit-item,.tools-workspace .tool-link){border-radius:var(--r);border:1px solid var(--bd);box-shadow:none}
 .sc-head,.settings-content .sc-head{font-size:14px;letter-spacing:-.01em;font-weight:800;background:color-mix(in srgb,var(--s2) 50%,transparent)}
 .sr-label,.modal-title,.pkg-name,.dash-num,.group-detail .pkg-name{font-family:var(--font);font-weight:750}
 .sr-desc,.field-hint,.modal-sub{line-height:1.55}

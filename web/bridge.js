@@ -559,14 +559,19 @@
         const inp = document.createElement('input');
         inp.type = 'file';
         inp.accept = 'image/png,image/jpeg,image/webp,image/gif,image/bmp';
+        inp.oncancel = () => resolve({ ok: false, canceled: true });
         inp.onchange = async () => {
           const file = inp.files && inp.files[0];
           if (!file) { resolve({ ok: false, canceled: true }); return; }
           const reader = new FileReader();
           reader.onerror = () => resolve({ ok: false, error: 'Could not read the selected image' });
-          reader.onload = () => {
+          reader.onload = async () => {
             const dataUrl = String(reader.result || '');
+            const image = new Image();
+            image.src = dataUrl;
+            try { await image.decode(); } catch { resolve({ ok: false }); return; }
             save(LS.bg, dataUrl);
+            if (load(LS.bg, '') !== dataUrl) { resolve({ ok: false }); return; }
             resolve({ ok: true, path: 'demo://background', dataUrl });
           };
           reader.readAsDataURL(file);

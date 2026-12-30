@@ -207,6 +207,7 @@ function workspaceInstall() {
   document.querySelectorAll('.page > .ph').forEach(header=>{
     const title=header.querySelector(':scope > .ph-title'), subtitle=header.querySelector(':scope > .ph-sub');
     if(title && subtitle){const heading=document.createElement('div');heading.className='page-heading';title.before(heading);heading.append(title,subtitle);}
+    header.querySelector('.ph-title')?.parentElement.classList.add('page-heading');
   });
   const settings = document.getElementById('page-settings');
   if (settings && !settings.querySelector('.settings-workspace')) {
@@ -293,11 +294,6 @@ function workspacePrepareDialog(overlay) {
     const picker = document.createElement('section'); picker.className='group-form-members';
     [...body.children].forEach((element,index)=>(index < 3 ? basics : picker).appendChild(element));
     body.append(basics,picker);
-  }
-  if (overlay.id === 'm-edit') {
-    modal.querySelectorAll('.edit-col').forEach((column,index)=>{
-      const heading = document.createElement('div'); heading.className='dialog-section-label'; heading.setAttribute('data-i18n',index ? 'layout.gameAndAccess' : 'layout.accountProfile'); heading.textContent = t(index ? 'layout.gameAndAccess' : 'layout.accountProfile'); column.prepend(heading);
-    });
   }
 }
 function workspaceInstallControls(batch) {

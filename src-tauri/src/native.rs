@@ -872,10 +872,23 @@ fn trim_process_memory(_pid: u32) -> bool {
     false
 }
 
-/// Trim hook for the governor's background-clients memory trim. Keeps the
-/// actual win32 call private here and lets governor.rs stay platform-light.
-pub(crate) fn trim_for_governor(pid: u32) {
-    let _ = trim_process_memory(pid);
+/// Both automatic schedules can fire together. Manual trims always run.
+pub(crate) fn scheduled_trim(pid: u32, automatic: bool) -> bool {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::Instant;
+    static RECENT: once_cell::sync::Lazy<Mutex<HashMap<u32, Instant>>> =
+        once_cell::sync::Lazy::new(|| Mutex::new(HashMap::new()));
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    recent.retain(|_, when| when.elapsed() < Duration::from_secs(30));
+    if automatic && recent.contains_key(&pid) {
+        return false;
+    }
+    if !trim_process_memory(pid) {
+        return false;
+    }
+    recent.insert(pid, Instant::now());
+    true
 }
 
 // Matches Task Manager's own priority names/mapping (its "Low" is
@@ -925,12 +938,9 @@ pub fn set_account_priority(state: &AppState, account_id: &str, class_name: &str
     let Some(pid) = state.account_pids.lock().unwrap().get(account_id).copied() else {
         return serde_json::json!({ "ok": false, "error": "Account isn't running" });
     };
+    let mut manual = state.manual_priority.lock().unwrap();
     if set_process_priority(pid, class_name) {
-        state
-            .manual_priority
-            .lock()
-            .unwrap()
-            .insert(account_id.to_string(), class_name.to_string());
+        manual.insert(account_id.to_string(), class_name.to_string());
         serde_json::json!({ "ok": true })
     } else {
         serde_json::json!({ "ok": false, "error": "Failed to set priority" })
@@ -953,9 +963,12 @@ async fn apply_priority_policy(state: &AppState, settings: &serde_json::Map<Stri
         .get("lowPriorityMultiInstance")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
-    if !enabled {
-        return;
+    if enabled {
+        update_priority(state, true);
     }
+}
+
+pub(crate) fn update_priority(state: &AppState, enabled: bool) {
     let accounts: Vec<(String, u32)> = state
         .account_pids
         .lock()
@@ -963,17 +976,20 @@ async fn apply_priority_policy(state: &AppState, settings: &serde_json::Map<Stri
         .iter()
         .map(|(id, pid)| (id.clone(), *pid))
         .collect();
-    let class_name = if accounts.len() > 1 { "belownormal" } else { "normal" };
+    let class_name = if enabled && accounts.len() > 1 { "belownormal" } else { "normal" };
     let overridden = state.manual_priority.lock().unwrap();
     for (account_id, pid) in accounts {
         if overridden.contains_key(&account_id) {
             continue;
         }
-        set_process_priority(pid, class_name);
+        if !set_process_priority(pid, class_name) {
+            emit_log(&state.app_handle, "warn", "system", "Could not update process priority",
+                Some(serde_json::json!({ "accountId": account_id, "pid": pid })));
+        }
     }
 }
 
-pub async fn trim_roblox_memory(app: &AppHandle, state: &AppState) -> Value {
+pub async fn trim_roblox_memory(app: &AppHandle, state: &AppState, automatic: bool) -> Value {
     let Some(alive_pids) = cached_or_spawn_pids(app, state).await else {
         return serde_json::json!({ "ok": false, "trimmed": 0, "total": 0, "error": "could not enumerate Roblox processes" });
     };
@@ -998,7 +1014,7 @@ pub async fn trim_roblox_memory(app: &AppHandle, state: &AppState) -> Value {
             continue;
         }
         total += 1;
-        if trim_process_memory(pid) {
+        if scheduled_trim(pid, automatic) {
             trimmed += 1;
         }
     }
@@ -1024,7 +1040,7 @@ pub async fn trim_account_memory(app: &AppHandle, state: &AppState, account_id: 
     if !alive_pids.contains(&pid) {
         return serde_json::json!({ "ok": false, "error": "This Roblox instance is no longer running" });
     }
-    if trim_process_memory(pid) {
+    if scheduled_trim(pid, false) {
         serde_json::json!({ "ok": true })
     } else {
         serde_json::json!({ "ok": false, "error": "Could not trim this Roblox instance" })
@@ -2768,7 +2784,8 @@ pub async fn do_launch(
         }
     }
 
-    apply_priority_policy(state, &launch_settings).await;
+    // Launch may take several seconds, during which priority can be toggled.
+    apply_priority_policy(state, &crate::settings::load_settings()).await;
 
     *state.last_launch_ts.lock().unwrap() = now_ms();
 

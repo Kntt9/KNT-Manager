@@ -15,11 +15,11 @@
     observer.observe(node,options);
     return observer;
   }
-  const prefs={glass:0,dense:false,motion:true,...read('prefs',{})};
+  const savedPrefs = read('prefs', {});
+  const prefs = { dense: !!savedPrefs.dense, motion: savedPrefs.motion !== false };
   function applyPrefs(){
     document.body.classList.toggle('v-dense',!!prefs.dense);
     document.body.classList.toggle('v-still',!prefs.motion);
-    document.body.style.setProperty('--v-opacity',(100-Math.min(70,Math.max(0,+prefs.glass||0)))+'%');
   }
   applyPrefs();
 
@@ -67,6 +67,8 @@
       if(isServerInvite(target)||/[?&](?:privateServerLinkCode|linkCode)=/i.test(target)){
         banner.innerHTML+=`<small>${icon('lock')} ${tr('private')}</small>`;
       }
+      const category = card.querySelector('.card-cat');
+      if (category) banner.append(category);
       card.prepend(banner);
       covers.observe(banner);
     }
@@ -131,30 +133,22 @@
     const avatar=_avatarCache[a.userId];
     return `<div class="monitor-user"><i>${avatar?'<img alt="" src="'+esc(avatar)+'">':esc(label(a)[0].toUpperCase())}</i><div><strong>${esc(label(a))}</strong><small>@${esc(a.username||'—')}</small></div></div>`;
   }
-  function rankings(rows,status){
-    const byId=new Map(accounts.map(a=>[a.id,a]));
-    const totalMb=sum(rows,'mb')||1,totalCpu=sum(rows,'cpu')||1;
-    function bar(name,n,total,value){
-      return `<div class="usage-meter"><span>${name}</span><i><b style="width:${100*(n||0)/total}%"></b></i><strong>${value}</strong></div>`;
-    }
-    el('monitor-ranking').innerHTML=status?`<p>${tr(status)}</p>`:
-      [...rows].filter(r=>byId.has(r.id)).sort((a,b)=>(b.cpu??-1)-(a.cpu??-1)||b.mb-a.mb).map((r,i)=>
-        `<div class="ranking-row"><em>${i+1}</em>${identity(byId.get(r.id))}<div>
-        ${bar('CPU',r.cpu,totalCpu,prettyCpu(r.cpu))}${bar('RAM',r.mb,totalMb,prettyRam(r.mb))}</div></div>`).join('');
-  }
-  function metrics(points,rows){
-    const cards=[
-      ['people',t('nav.accounts'),accounts.length,'accounts'],
-      ['sports_esports',t('ui.running'),_launchedIds.size,'running'],
-      ['memory','CPU',prettyCpu(sum(rows,'cpu')),'cpu'],
-      ['storage','RAM',prettyRam(sum(rows,'mb')),'mb']
+  function metrics(rows) {
+    const active = _launchedIds.size > 0;
+    el('page-dashboard').classList.toggle('has-sessions', active);
+    const cards = [
+      [t('nav.accounts'), accounts.length],
+      [t('ui.running'), _launchedIds.size],
+      active ? ['CPU', prettyCpu(sum(rows, 'cpu'))] : [t('dash.categories'), categories.length],
+      active ? ['RAM', prettyRam(sum(rows, 'mb'))] : [t('dash.groups'), packages.length]
     ];
-    cards.forEach(([symbol,name,value,key],i)=>{
-      const tile=el('monitor-totals').children[i];
-      const tail=points.slice(-32);
-      const spark=tail.length>1?series(tail,key,Math.max(1,...tail.map(p=>p[key]||0))*1.15,'spark-'+key):'';
-      const markup=`${icon(symbol)}<span><strong>${value}</strong>${name}</span><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${spark}</svg>`;
-      if(tile._markup!==markup){tile.innerHTML=markup;tile._markup=markup}
+    cards.forEach(([name, value], index) => {
+      const tile = el('monitor-totals').children[index];
+      const markup = `<span>${esc(name)}</span><strong>${value}</strong>`;
+      if (tile._markup !== markup) {
+        tile.innerHTML = markup;
+        tile._markup = markup;
+      }
     });
   }
   function draw(){
@@ -166,8 +160,8 @@
     const status=last===null?'wait':last.error || (!rows.length?'empty':'');
     el('monitor-state').textContent=status?tr(status):tr('active');
     el('monitor-state').classList.toggle('online',!status);
-    metrics(points,rows);
-    rankings(rows,status);
+    metrics(rows);
+    el('monitor-history').hidden = !!status || points.length < 2 || !_launchedIds.size;
     sessions();
     if(status || points.length<2){
       box.innerHTML=`<p>${tr(status||'wait')}</p>`;
@@ -210,8 +204,7 @@
   function monitorShell(){
     chartResize.disconnect();
     el('v-monitor').innerHTML=`<section id="v-sessions"></section><section id="monitor-history"><header>${heading('show_chart',tr('monitor'),tr('live'))}
-      <div class="monitor-legend"><b>CPU</b><b>RAM</b><select id="v-range" aria-label="${tr('range')}">${[5,15,60].map(n=>`<option ${n===minutes?'selected':''} value="${n}">${n} min</option>`).join('')}</select></div></header><div id="v-chart"></div></section>
-      <section id="v-rank">${heading('equalizer',tr('usage'),tr('share'))}<div id="monitor-ranking"></div></section>`;
+      <div class="monitor-legend"><b>CPU</b><b>RAM</b><select id="v-range" aria-label="${tr('range')}">${[5,15,60].map(n=>`<option ${n===minutes?'selected':''} value="${n}">${n} min</option>`).join('')}</select></div></header><div id="v-chart"></div></section>`;
     chartResize.observe(el('v-chart'));
     el('v-range').onchange=e=>{minutes=+e.target.value;draw()};
     draw();
@@ -228,7 +221,8 @@
       if(!watching())return;
       if(!result){last={error:'demo'};return}
       last=measure(Date.now(),prior,result); prior=last.next;
-      samples.push({time:last.time,accounts:accounts.length,running:_launchedIds.size,cpu:sum(last.rows,'cpu'),mb:sum(last.rows,'mb')});
+      if (!last.rows.length) samples.length = 0;
+      else samples.push({time:last.time,cpu:sum(last.rows,'cpu'),mb:sum(last.rows,'mb')});
       while(samples.length>721)samples.shift();
     }catch{last={error:'unavailable'}}
     finally{
@@ -287,7 +281,7 @@
     filterHistory();
   }
   observe(el('hist-list'),filterHistory);
-  observe(el('dash-stats'),notifications);
+  observe(el('dash-alerts'),notifications);
   window.addEventListener('knt:history',notifications);
   let clockTimer;
   function updateClocks(){
@@ -303,7 +297,7 @@
   function sessions(){
     const rows=accounts.filter(a=>_launchedIds.has(a.id));
     const stats=new Map((last?.rows||[]).map(r=>[r.id,r]));
-    const markup=`<header>${heading('sports_esports',tr('sessions'),tr('elapsed'))}<b>${rows.length} · ${t('ui.running')}</b></header>`+
+    const markup=`<header>${heading('sports_esports',tr('sessions'),tr('elapsed'))}</header>`+
       (rows.length?`<table><thead><tr>${[t('layout.account'),t('layout.group'),t('srv.game'),tr('session'),'CPU','RAM',t('layout.status'),''].map(n=>'<th>'+n+'</th>').join('')}</tr></thead><tbody>`+rows.map(a=>{
         const groups=workspaceAccountGroups(a).map(g=>g.name).join(', ')||'—';
         const game=_gameNameCache[a.id]||extractTargetLabel(a.gameTarget)||t('layout.home');
@@ -330,48 +324,25 @@
     }
     updateClocks();
   }
-  observe(el('dash-stats'),()=>{if(watching()){sessions();metrics(samples.slice(-32),last?.rows||[])}});
+  observe(el('dash-alerts'),()=>{if(watching()){sessions();metrics(last?.rows || [])}});
 
   // Streamer view is intentionally read-only; no identifiers or pictures in its markup.
   function anonymousRows(limit){
     return accounts.slice(0,limit).map((a,i)=>`<div class="v-anon">${icon('person')}<b>${tr('anon')} ${String(i+1).padStart(2,'0')}</b><span class="card-state" data-state="${esc(accountUiState(a).state)}">${esc(accountUiState(a).label)}</span></div>`).join('')||esc(t('accounts.emptyTitle'));
   }
   function preview(){
-    const cards=el('grid').querySelectorAll('.card .v-art:has(img)');
-    const target=el('v-preview');
-    target.replaceChildren();
-    for(let i=0;i<2;i++){
-      const card=document.createElement('div');
-      card.className='v-mini-card';
-      const art=cards[i]?.cloneNode(true) || document.createElement('div');
-      art.className='theme-cover';
-      art.querySelector('small')?.remove();
-      card.append(art);
-      card.insertAdjacentHTML('beforeend',`<strong>${icon('person')} ${tr('anon')} 0${i+1}</strong><span>${i?t('dash.offline'):t('ui.running')}</span><b>${icon('play_arrow')} ${t('common.start')}</b>`);
-      target.append(card);
-    }
-    if(el('m-v-stream').classList.contains('open'))el('v-stream').innerHTML=anonymousRows(accounts.length);
+    if(el('m-v-stream').classList.contains('open')) el('v-stream').innerHTML=anonymousRows(accounts.length);
   }
   function appearance(){
-    el('v-prefs').innerHTML=`<div class="v-controls">
-      <h3>${icon('palette')} ${tr('studio')}</h3>
-      <label>${tr('glass')}<input type="range" min="0" max="70" id="v-glass" value="${Number(prefs.glass)||0}"><output id="v-amount"></output></label>
-      <label>${tr('density')}<select id="v-density"><option value="normal">${tr('normal')}</option><option value="compact">${tr('compact')}</option></select></label>
-      <label>${tr('motion')}<input type="checkbox" id="v-motion"></label>
-      </div>
-      <section><b>${tr('preview')}</b><div id="v-preview"></div></section>`;
-    el('v-density').value=prefs.dense?'compact':'normal';
-    el('v-motion').checked=prefs.motion;
-    el('v-amount').textContent=el('v-glass').value+'%';
-    el('v-glass').oninput=()=>{
-      prefs.glass=+el('v-glass').value;
-      el('v-amount').textContent=prefs.glass+'%';
+    const density = el('v-density');
+    const motion = el('v-motion');
+    density.checked = prefs.dense;
+    motion.checked = !prefs.motion;
+    density.onchange = motion.onchange = () => {
+      prefs.dense = density.checked;
+      prefs.motion = !motion.checked;
       applyPrefs();
-    };
-    el('v-prefs').onchange=()=>{
-      prefs.dense=el('v-density').value==='compact';
-      prefs.motion=el('v-motion').checked;
-      applyPrefs();save('prefs',prefs);
+      save('prefs', prefs);
     };
     el('private-view').innerHTML=`<small>${tr('note')}</small><button class="btn btn-ghost" id="v-protect">${icon('visibility_off')}${tr('stream')}</button>`;
     el('v-protect').onclick=()=>{
@@ -381,10 +352,7 @@
     el('m-v-stream').querySelector('header button').textContent=tr('exit');
     preview();
   }
-  observe(el('dash-stats'),()=>{
-    if(el('m-v-stream').classList.contains('open')||el('stab-panel-themes').getClientRects().length)preview();
-  });
-  observe(el('stab-panel-themes'),preview,{attributes:true,attributeFilter:['style']});
+  observe(el('dash-alerts'), preview);
 
   // Workspaces store account IDs, ordering and geometry only.
   const blank=()=>({name:'',ids:[],mode:'fit',w:480,h:270,gap:8});

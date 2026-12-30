@@ -42,4 +42,25 @@
 #page-generator .gh-secret{width:14ch;border:none;background:transparent;color:var(--t1);font:12px monospace}
 #page-generator .gh-user .gen-reveal{vertical-align:middle;height:26px;width:26px}
 
-#page-generator .generator-workspace{grid-template-columns:minmax(0,1fr);max-width:740px}
+#page-generator .generator-workspace{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));max-width:1220px}
+
+#name-options .name-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:14px;
+  padding:20px;
+}
+.name-grid label {display:grid;gap:6px;color:var(--t2);font-size:12px}
+.name-grid :is(select,input:not([type=checkbox])) {
+  min-width:0;
+  width:100%;
+  padding:9px;
+  border:1px solid var(--bd);
+  border-radius:8px;
+  color:var(--t1);
+  background:var(--s2);
+}
+.name-grid .name-check {display:flex;align-items:center;accent-color:var(--ac)}
+#name-options>.btn {margin:0 20px}
+#name-preview {display:flex;flex-wrap:wrap;gap:8px;padding:16px 20px;color:var(--t2);font-size:12px}
+#name-preview .btn {font-family:monospace}

@@ -444,7 +444,6 @@ async function continueInit() {
       const tCur = currentTheme();
       applyTheme(tCur);
       _applyBorderRadius();
-      _applyTextureIntensity();
       document.body.classList.toggle('high-contrast', _highContrast());
       // First boot with no local prefs yet: persist what restore just gave us.
       if (!hadLocalTheme) _syncUiPrefsToSettings();
@@ -474,6 +473,7 @@ async function continueInit() {
   else { try { const ls = localStorage.getItem('mr-lang'); if (ls && LANG_META[ls]) lang0 = ls; } catch {} }
   _lang = lang0;
   applyI18n();
+  updateAppBackground('restore');
   const langLbl = document.getElementById('lang-label');
   if (langLbl) langLbl.textContent = LANG_META[_lang].label;
   logEntry('info', 'system', `Loaded ${accounts.length} account${accounts.length === 1 ? '' : 's'} from storage` + (trashedAccounts.length ? ` (${trashedAccounts.length} in trash)` : ''));
@@ -671,6 +671,7 @@ function _rgba(hex, alpha) {
 // ── Core theme variable generator ─────────────────────────────────────────
 function generateThemeVars(accent, bg, surface, isDark) {
   const bgLum = _luminance(..._hexToRgb(bg));
+  const headerInk = bgLum > 0.179 ? '#000' : '#fff';
   const isLight = bgLum > 0.5;
   // Surfaces: derive from surface input
   const s2 = isDark ? _darken(surface, 0.05) : _lighten(surface, 0.04);
@@ -706,7 +707,7 @@ function generateThemeVars(accent, bg, surface, isDark) {
   const sh2a = isDark ? '.55' : '.18';
   const sh3a = isDark ? '.65' : '.25';
   return {
-    '--bg': bg, '--s1': surface, '--s2': s2, '--s3': s3, '--s4': s4,
+    '--header-ink': headerInk, '--bg': bg, '--s1': surface, '--s2': s2, '--s3': s3, '--s4': s4,
     '--bd': 'rgba('+bdBase+','+bdAlpha+')', '--bd2': 'rgba('+bdBase+','+bd2Alpha+')', '--bd3': 'rgba('+bdBase+','+bd3Alpha+')',
     '--t1': t1, '--t2': t2, '--t3': t3,
     '--ac': accent, '--ac-h': acH, '--ac2': _rgba(accent, 0.3), '--ac3': _rgba(accent, 0.5),
@@ -723,6 +724,7 @@ function generateThemeVars(accent, bg, surface, isDark) {
 
 // ── Reapply everything (theme + radius + high contrast) ───────────────────
 function _reapplyActiveTheme(name = currentTheme()) {
+  clearPreview();
   // Clear custom inline styles first
   const customKeys = Object.keys(generateThemeVars('#5c5ce0','#0b0c0f','#141519',true));
   customKeys.forEach(k => document.documentElement.style.removeProperty(k));
@@ -731,7 +733,7 @@ function _reapplyActiveTheme(name = currentTheme()) {
   document.documentElement.style.removeProperty('--r3');
   // Apply class-based theme
   document.body.classList.remove('light');
-  THEMES.forEach(t => { if (t !== 'dark' && t !== 'light') document.body.classList.remove('theme-' + t); });
+  THEMES.forEach(t => { if (t !== 'light') document.body.classList.remove('theme-' + t); });
   document.body.classList.remove('custom-theme');
   if (name.startsWith('custom:')) {
     const id = name.slice(7);
@@ -750,8 +752,6 @@ function _reapplyActiveTheme(name = currentTheme()) {
   document.body.classList.toggle('high-contrast', _highContrast());
   // Border radius
   _applyBorderRadius();
-  // Texture intensity
-  _applyTextureIntensity();
   // Update cards
   document.querySelectorAll('.theme-card').forEach(c => {
     const v = c.dataset.theme || '';
@@ -763,18 +763,14 @@ function _reapplyActiveTheme(name = currentTheme()) {
   });
 }
 
-// ── Theme apply with smooth transition ────────────────────────────────────
 function applyTheme(name) {
-  document.body.classList.add('theme-transitioning');
   _reapplyActiveTheme(name);
-  setTimeout(() => document.body.classList.remove('theme-transitioning'), 300);
 }
 function setTheme(name) {
   if (!name) return;
   try { localStorage.setItem('ui-theme', name); } catch {}
   applyTheme(name);
   _syncUiPrefsToSettings();
-  renderThemePage();
 }
 function currentTheme() { try { return localStorage.getItem('ui-theme') || 'graphite'; } catch { return 'graphite'; } }
 
@@ -812,9 +808,6 @@ function _collectUiPrefs() {
     lang: _lsGet('mr-lang') || '',
     radius: _lsGet('mr-border-radius') || '',
     highContrast: _lsGet('mr-high-contrast') || '',
-    texture: _lsGet('mr-theme-texture') || '',
-    pattern: _lsGet('mr-theme-pattern') || '',
-    texSize: _lsGet('mr-theme-tex-size') || '',
     autoTheme: _lsGet('mr-auto-theme') || '',
     autoThemeBase: _lsGet('mr-auto-theme-base') || ''
   };
@@ -846,9 +839,6 @@ function _restoreUiPrefsFromSettings() {
     if (p.lang) _lsSet('mr-lang', String(p.lang).slice(0, 8));
     if (p.radius !== undefined) _lsSet('mr-border-radius', String(p.radius).slice(0, 8));
     if (p.highContrast !== undefined) _lsSet('mr-high-contrast', String(p.highContrast).slice(0, 8));
-    if (p.texture) _lsSet('mr-theme-texture', String(p.texture).slice(0, 16));
-    if (p.pattern !== undefined) _lsSet('mr-theme-pattern', String(p.pattern).slice(0, 16));
-    if (p.texSize !== undefined) _lsSet('mr-theme-tex-size', String(p.texSize).slice(0, 8));
     if (p.autoTheme !== undefined) _lsSet('mr-auto-theme', String(p.autoTheme).slice(0, 8));
     if (p.autoThemeBase) _lsSet('mr-auto-theme-base', String(p.autoThemeBase).slice(0, 32));
     return true;
@@ -861,105 +851,97 @@ function _uniqueThemeName(name, excludeId) {
   return n;
 }
 
-// ── Hover preview ─────────────────────────────────────────────────────────
+// ── Custom theme editor preview ─────────────────────────────────────────────────────────
 function previewTheme(accent, bg, surface, isDark) {
   clearPreview();
   const vars = generateThemeVars(accent, bg, surface, isDark);
   _previewedKeys = Object.keys(vars);
-  document.body.classList.add('theme-transitioning');
-  Object.entries(vars).forEach(([k,v]) => document.documentElement.style.setProperty(k, v));
+  // Override built-in colors on the body while preserving the saved theme on :root.
+  Object.entries(vars).forEach(([key, value]) => document.body.style.setProperty(key, value));
 }
 function clearPreview() {
-  // Preview only ever adds inline vars on top of the untouched active theme
-  // classes, so removing them restores the theme by itself. A full
-  // _reapplyActiveTheme() here (class churn + card queries + radius +
-  // texture on EVERY card mouseleave) was the main themes-tab jank.
-  _previewedKeys.forEach(k => document.documentElement.style.removeProperty(k));
-  _previewedKeys = [];
-  document.body.classList.remove('theme-transitioning');
-  // Exception: custom themes THEMSELVES live as inline vars, which the wipe
-  // above just removed together with the preview ones — lay them back.
-  // Built-in themes need nothing (their classes were never touched).
-  const name = currentTheme();
-  if (name.startsWith('custom:')) {
-    const ct = _customThemes.find(t => t.id === name.slice(7));
-    if (ct) {
-      const vars = generateThemeVars(ct.accent, ct.bg, ct.surface, ct.isDark);
-      Object.entries(vars).forEach(([k,v]) => document.documentElement.style.setProperty(k, v));
-    }
+  if (window.__ccRaf) {
+    cancelAnimationFrame(window.__ccRaf);
+    window.__ccRaf = null;
   }
-}
-// Hover preview, debounced: sweeping the mouse across cards used to repaint
-// the whole app once per card. Now a card previews only if the cursor rests
-// on it (~120ms); leaving early cancels the pending preview.
-let _previewTimer = null;
-function previewThemeSoon(accent, bg, surface, isDark) {
-  cancelPreviewTheme();
-  _previewTimer = setTimeout(() => { _previewTimer = null; previewTheme(accent, bg, surface, isDark); }, 120);
-}
-function cancelPreviewTheme() {
-  if (_previewTimer) { clearTimeout(_previewTimer); _previewTimer = null; }
-  else clearPreview();
+  _previewedKeys.forEach(key => document.body.style.removeProperty(key));
+  _previewedKeys = [];
 }
 
-// ── Texture intensity (off | subtle | medium) ─────────────────────────────
-const _TEX_PATTERNS = ['grain','dots','stars','rays','triangles','crosses','waves','hex','grid','diagonal','mesh','circuit'];
-function _themeTexture() { try { return localStorage.getItem('mr-theme-texture') || 'subtle'; } catch { return 'subtle'; } }
-function _themePattern() { try { return localStorage.getItem('mr-theme-pattern') || 'none'; } catch { return 'none'; } }
-function _themeTexSize() { try { return parseInt(localStorage.getItem('mr-theme-tex-size'), 10) || 0; } catch { return 0; } }
-function _applyTextureIntensity() {
-  const v = _themeTexture();
-  // The textures are internally already very faint; intensity only scales
-  // the whole layer's opacity on top of that.
-  const opacity = v === 'off' ? 0 : (v === 'medium' ? 1 : 0.55);
-  document.documentElement.style.setProperty('--theme-texture-opacity', String(opacity));
-  // Pattern override ('none' = no background pattern, the default; '' =
-  // follow the active theme's own texture for users who had it set before).
-  // Set on BODY, not :root — body.theme-* declares --theme-texture on the
-  // body itself, so an :root inline value would lose the cascade for
-  // body::before. An inline style on body beats the stylesheet.
-  const pat = _themePattern();
-  if (pat === 'none') document.body.style.setProperty('--theme-texture', 'none');
-  else if (pat) document.body.style.setProperty('--theme-texture', 'var(--tex-' + pat + ')');
-  else document.body.style.removeProperty('--theme-texture');
-  // Size override (0 = follow the theme's default size)
-  const sz = _themeTexSize();
-  if (sz) document.body.style.setProperty('--theme-texture-size', sz + 'px');
-  else document.body.style.removeProperty('--theme-texture-size');
-  // Sync controls
-  document.querySelectorAll('#texture-seg .vt').forEach(b => b.classList.toggle('active', b.dataset.tex === v));
-  const sel = document.getElementById('texture-pattern');
-  if (sel) sel.value = pat;
-  const slider = document.getElementById('texture-size');
-  if (slider) slider.value = sz;
-  const lbl = document.getElementById('texture-size-val');
-  if (lbl) lbl.textContent = sz ? sz + 'px' : t('themes.sizeAuto');
+
+// Background image. The desktop picker stores a managed file, the demo returns a data URL.
+function paintAppBackground(dataUrl) {
+  const active = Boolean(dataUrl);
+  document.getElementById('app-bg-photo').style.backgroundImage = active ? 'url("' + dataUrl + '")' : '';
+  document.getElementById('app-bg').classList.toggle('has-image', active);
+  document.body.classList.toggle('has-app-bg', active);
+  const desc = document.getElementById('bg-fit-desc');
+  desc.dataset.i18n = active ? 'themes.bgApplied' : 'themes.bgNoImage';
+  desc.textContent = t(desc.dataset.i18n);
 }
-function setThemeTexture(v) {
-  try { localStorage.setItem('mr-theme-texture', v); } catch {}
-  _applyTextureIntensity();
-  _syncUiPrefsToSettings();
+
+function setAppBgOpacity(value, save = true) {
+  const opacity = Math.min(100, Math.max(5, Number(value) || 35));
+  document.getElementById('app-bg').style.setProperty('--app-bg-opacity', String(opacity / 100));
+  document.getElementById('set-bg-opacity').value = opacity;
+  document.getElementById('bg-opacity-val').textContent = opacity + '%';
+  if (save) _lsSet('mr-bg-opacity', String(opacity));
 }
-function setThemePattern(v) {
-  try { localStorage.setItem('mr-theme-pattern', v); } catch {}
-  _applyTextureIntensity();
-  _syncUiPrefsToSettings();
+
+function setAppBgFit(value, save = true) {
+  const fit = ['contain', 'fill'].includes(value) ? value : 'cover';
+  const classes = document.getElementById('app-bg').classList;
+  classes.toggle('fit-contain', fit === 'contain');
+  classes.toggle('fit-fill', fit === 'fill');
+  document.getElementById('set-bg-fit').value = fit;
+  if (save) _lsSet('mr-bg-fit', fit);
 }
-function setThemeTexSize(v) {
-  const n = parseInt(v, 10) || 0;
-  try { localStorage.setItem('mr-theme-tex-size', n ? String(n) : ''); } catch {}
-  _applyTextureIntensity();
-  updateSliderFill(document.getElementById('texture-size'));
-  _syncUiPrefsToSettings();
-}
-function _renderTexturePatternSelect() {
-  const sel = document.getElementById('texture-pattern');
-  if (!sel) return;
-  let html = '<option value="none">' + esc(t('themes.patternNone')) + '</option>';
-  html += '<option value="">' + esc(t('themes.patternAuto')) + '</option>';
-  for (const p of _TEX_PATTERNS) html += '<option value="' + p + '">' + esc(t('themes.pattern' + p.charAt(0).toUpperCase() + p.slice(1))) + '</option>';
-  sel.innerHTML = html;
-  sel.value = _themePattern();
+
+async function updateAppBackground(action) {
+  const pick = document.getElementById('btn-bg-pick');
+  const clear = document.getElementById('btn-bg-clear');
+  if (pick.disabled) return;
+  pick.disabled = clear.disabled = true;
+  try {
+    if (action === 'clear') {
+      if (!await api.saveSettings({ backgroundImage: '' })) throw new Error();
+      settings.backgroundImage = '';
+      paintAppBackground('');
+      if (!(await api.backgroundClear())?.ok) throw new Error();
+      toast(t('themes.bgRemoved'), 'ok');
+      return;
+    }
+    let result;
+    if (action === 'pick') {
+      result = await api.backgroundPick();
+      if (result?.canceled) return;
+      if (!result?.ok) {
+        toast(t(result?.tooLarge ? 'themes.bgTooLarge' : 'themes.bgPickFail'), 'err');
+        return;
+      }
+    } else {
+      setAppBgFit(_lsGet('mr-bg-fit'), false);
+      setAppBgOpacity(_lsGet('mr-bg-opacity'), false);
+    }
+    if (!result?.dataUrl) result = await api.backgroundRead();
+    if (!result?.ok || (action === 'pick' && !result.dataUrl)) throw new Error();
+    if (result.dataUrl) {
+      const image = new Image();
+      image.src = result.dataUrl;
+      await image.decode();
+    }
+    if (action === 'pick' && result.file) {
+      if (!await api.saveSettings({ backgroundImage: result.file })) throw new Error();
+      settings.backgroundImage = result.file;
+    }
+    paintAppBackground(result.dataUrl);
+    if (action === 'pick') toast(t('themes.bgApplied'), 'ok');
+  } catch {
+    if (action === 'restore') paintAppBackground('');
+    toast(t('themes.bgReadFail'), 'err');
+  } finally {
+    pick.disabled = clear.disabled = false;
+  }
 }
 
 // ── High contrast ─────────────────────────────────────────────────────────
@@ -1114,6 +1096,7 @@ function saveCustomTheme() {
   _saveCustomThemes();
   setTheme('custom:' + activeId);
   closeCustomThemePanel();
+  renderThemePage();
 }
 function deleteCustomTheme(id) {
   const ct = _customThemes.find(t => t.id === id);
@@ -1194,28 +1177,25 @@ function importTheme() {
 }
 
 // ── Theme page rendering ──────────────────────────────────────────────────
-// tex: which background texture the theme uses (see --tex-* vars in CSS).
 const THEME_META = {
-  dark: { accent:'#5c5ce0', bg:'#0e0e10', surface:'#18181d', isDark:true, tex:'grain' },
-  light: { accent:'#5c5ce0', bg:'#f4f4f8', surface:'#ffffff', isDark:false, tex:'grain' },
-  midnight: { accent:'#4f7cff', bg:'#0a0e1a', surface:'#141a2e', isDark:true, tex:'grid' },
-  aurora: { accent:'#2dd4bf', bg:'#07140f', surface:'#11221b', isDark:true, tex:'stars' },
-  sunset: { accent:'#ff7a59', bg:'#170b12', surface:'#281320', isDark:true, tex:'rays' },
-  crimson: { accent:'#f43f5e', bg:'#160a0c', surface:'#271216', isDark:true, tex:'hex' },
-  ocean: { accent:'#38bdf8', bg:'#07121a', surface:'#0f2030', isDark:true, tex:'waves' },
-  grape: { accent:'#a855f7', bg:'#120a1c', surface:'#211333', isDark:true, tex:'dots' },
-  forest: { accent:'#4ade80', bg:'#0a1410', surface:'#13251c', isDark:true, tex:'triangles' },
-  amber: { accent:'#f59e0b', bg:'#161106', surface:'#271e0d', isDark:true, tex:'rays' },
-  rose: { accent:'#fb7185', bg:'#170b11', surface:'#29131f', isDark:true, tex:'dots' },
-  graphite: { accent:'#7bceff', bg:'#0b1019', surface:'#151e2d', isDark:true, tex:'' },
+  dark: { accent:'#5c5ce0', bg:'#0e0e10', surface:'#18181d', isDark:true },
+  light: { accent:'#5c5ce0', bg:'#f4f4f8', surface:'#ffffff', isDark:false },
+  midnight: { accent:'#4f7cff', bg:'#0a0e1a', surface:'#141a2e', isDark:true },
+  aurora: { accent:'#2dd4bf', bg:'#07140f', surface:'#11221b', isDark:true },
+  sunset: { accent:'#ff7a59', bg:'#170b12', surface:'#281320', isDark:true },
+  crimson: { accent:'#f43f5e', bg:'#160a0c', surface:'#271216', isDark:true },
+  ocean: { accent:'#38bdf8', bg:'#07121a', surface:'#0f2030', isDark:true },
+  grape: { accent:'#a855f7', bg:'#120a1c', surface:'#211333', isDark:true },
+  forest: { accent:'#4ade80', bg:'#0a1410', surface:'#13251c', isDark:true },
+  amber: { accent:'#f59e0b', bg:'#161106', surface:'#271e0d', isDark:true },
+  rose: { accent:'#fb7185', bg:'#170b11', surface:'#29131f', isDark:true },
+  graphite: { accent:'#7bceff', bg:'#0b1019', surface:'#151e2d', isDark:true },
 };
-function _themeCardMiniHtml(accent, bg, surface, isDark, tex) {
+function _themeCardMiniHtml(accent, bg, surface, isDark) {
   const text = isDark ? '#f0f0f5' : '#0e0e1a';
   const dim = isDark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.14)';
   const bd = isDark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.08)';
-  const texVar = tex ? 'var(--tex-' + tex + ')' : 'none';
-  const texSize = (tex === 'waves' || tex === 'mesh') ? 'auto' : (tex === 'stars' ? '150px' : (tex === 'rays' ? '210px' : (tex === 'triangles' ? '96px' : (tex === 'hex' ? '40px' : '26px'))));
-  return '<div class="tc-mini" style="--m-bg:'+bg+';--m-panel:'+surface+';--m-ac:'+accent+';--m-text:'+text+';--m-dim:'+dim+';--m-bd:'+bd+';--m-tex:'+texVar+';--m-tex-size:'+texSize+'"><span class="tcm-bg"></span><span class="tcm-side"><i></i><i class="on"></i><i></i><i></i></span><span class="tcm-card"><b></b><u></u><span class="tcm-btn"></span></span></div>';
+  return '<div class="tc-mini" style="--m-bg:'+bg+';--m-panel:'+surface+';--m-ac:'+accent+';--m-text:'+text+';--m-dim:'+dim+';--m-bd:'+bd+'"><span class="tcm-bg"></span><span class="tcm-side"><i></i><i class="on"></i><i></i><i></i></span><span class="tcm-card"><b></b><u></u><span class="tcm-btn"></span></span></div>';
 }
 function _swatchesHtml(accent, bg, surface) {
   return '<span class="tc-sws"><span class="tc-sw" style="background:'+bg+'"></span><span class="tc-sw" style="background:'+surface+'"></span><span class="tc-sw" style="background:'+accent+'"></span></span>';
@@ -1243,8 +1223,8 @@ function renderThemePage() {
   for (const name of visibleBuiltins) {
     const m = THEME_META[name];
     if (!m) continue;
-    html += '<div class="theme-card" data-theme="'+name+'" onclick="setTheme(\''+name+'\')" onmouseenter="previewThemeSoon(\''+m.accent+'\',\''+m.bg+'\',\''+m.surface+'\','+m.isDark+')" onmouseleave="cancelPreviewTheme()" role="button" tabindex="0">';
-    html += _themeCardMiniHtml(m.accent, m.bg, m.surface, m.isDark, m.tex);
+    html += '<div class="theme-card" data-theme="'+name+'" onclick="setTheme(\''+name+'\')" role="button" tabindex="0">';
+    html += _themeCardMiniHtml(m.accent, m.bg, m.surface, m.isDark);
     html += '<div class="tc-foot"><span class="tc-name"><span class="tc-check"><span class="material-icons-round">check</span></span>'+esc(t('settings.theme'+name.charAt(0).toUpperCase()+name.slice(1)))+' <button class="btn btn-sm btn-ghost" style="margin-left:6px;padding:2px 6px;font-size:10px" title="'+esc(t('themes.duplicate'))+'" onclick="event.stopPropagation();duplicateTheme(\''+name+'\')"><span class="material-icons-round" style="font-size:12px">content_copy</span></button></span>';
     html += _swatchesHtml(m.accent, m.bg, m.surface);
     html += '</div></div>';
@@ -1252,8 +1232,8 @@ function renderThemePage() {
   // Custom themes
   if (_themeCat !== 'dark' && _themeCat !== 'light') {
     for (const ct of _customThemes) {
-      html += '<div class="theme-card theme-custom-card" data-theme-id="'+ct.id+'" onclick="setTheme(\'custom:'+ct.id+'\')" onmouseenter="previewThemeSoon(\''+ct.accent+'\',\''+ct.bg+'\',\''+ct.surface+'\','+ct.isDark+')" onmouseleave="cancelPreviewTheme()" role="button" tabindex="0">';
-      html += _themeCardMiniHtml(ct.accent, ct.bg, ct.surface, ct.isDark, 'grain');
+      html += '<div class="theme-card theme-custom-card" data-theme-id="'+ct.id+'" onclick="setTheme(\'custom:'+ct.id+'\')" role="button" tabindex="0">';
+      html += _themeCardMiniHtml(ct.accent, ct.bg, ct.surface, ct.isDark);
       html += '<div class="tc-foot"><span class="tc-name"><span class="tc-check"><span class="material-icons-round">check</span></span>'+esc(ct.name)+' <button class="btn btn-sm btn-ghost" style="margin-left:6px;padding:2px 6px;font-size:10px" onclick="event.stopPropagation();openCustomThemePanel(\''+ct.id+'\')"><span class="material-icons-round" style="font-size:12px">edit</span></button></span>';
       html += _swatchesHtml(ct.accent, ct.bg, ct.surface);
       html += '</div></div>';
@@ -1262,9 +1242,7 @@ function renderThemePage() {
     html += '<div class="theme-card theme-card-add" onclick="openCustomThemePanel()" role="button" tabindex="0"><div class="theme-card-add-inner"><span class="material-icons-round">add</span><span>'+esc(t('themes.newTheme'))+'</span></div></div>';
   }
   grid.innerHTML = html;
-    // Restore scroll
-    _renderTexturePatternSelect();
-  }
+}
 function setThemeCat(cat) {
   _themeCat = cat;
   // Close the custom-theme editor panel when switching sub-tabs so it
@@ -1429,7 +1407,7 @@ function visibleAccounts() {
     // Search across alias, username, user ID, category name and description.
     list = list.filter(a => accountSearchHaystack(a).includes(q));
   }
-  if (_acctCategory === 'nocat') list = list.filter(a => !a.categoryId);
+  if (_acctCategory === 'nocat') list = list.filter(a => !categories.some(c => c.id === a.categoryId));
   else if (_acctCategory) list = list.filter(a => a.categoryId === _acctCategory);
   if (['running','idle','waiting'].includes(_acctFilter)) list = workspaceFilterState(list,_acctFilter,accountUiState);
   else if (_acctFilter === 'valid-first') list.sort((a, b) => {
@@ -1666,10 +1644,16 @@ async function ramLimitCommit() {
   let mb = Math.max(0, parseInt(ramIn.value, 10) || 0);
   if (mb > 0) mb = Math.min(Number(ramIn.max) || 16384, Math.max(512, mb));
   ramIn.value = mb > 0 ? mb : '';
-  settings.ramLimitMb = mb;
+  ramIn.disabled = true;
   let saved = false;
   try { saved = await api.saveSettings({ ramLimitMb: mb }); } catch {}
-  if (!saved) { toast(t('perf.ramSaveErr'), 'err'); return; }
+  ramIn.disabled = false;
+  if (!saved) {
+    perfPaintRamLimit();
+    toast(t('perf.ramSaveErr'), 'err');
+    return;
+  }
+  settings.ramLimitMb = mb;
   logEntry('info', 'system', mb ? `RAM limit per instance set to ${mb} MB` : 'RAM limit per instance turned off', { limitMb: mb });
   toast(mb ? t('perf.ramSet', { mb }) : t('perf.ramOff'), 'ok');
 }
@@ -1765,20 +1749,20 @@ function agPaint() {
   pick('agtex', s.texture, AG_TEXTURE[s.texture]);
   pick('aggrass', s.grass, AG_GRASS[s.grass]);
 }
-async function agApply() {
+function agApply() {
   const s = agState();
-  let flags = {};
-  try { flags = (await api.readFFlags()) || {}; } catch {}
-  const before = JSON.stringify(flags);
-  for (const f of AG_FLAGS) delete flags[f];
-  if (s.msaa !== 'default') flags.FIntDebugForceMSAASamples = String(s.msaa);
-  if (s.texture !== 'default') {
-    flags.DFFlagTextureQualityOverrideEnabled = 'True';
-    flags.DFIntTextureQualityOverride = String(s.texture);
-  }
-  if (s.grass === 'hidden') { flags.FIntFRMMaxGrassDistance = '0'; flags.FIntFRMMinGrassDistance = '0'; }
-  if (JSON.stringify(flags) === before) return true;
-  try { return !!(await api.writeFFlags(flags)); } catch { return false; }
+  return updateGraphicsFlags(flags => {
+    for (const f of AG_FLAGS) delete flags[f];
+    if (s.msaa !== 'default') flags.FIntDebugForceMSAASamples = String(s.msaa);
+    if (s.texture !== 'default') {
+      flags.DFFlagTextureQualityOverrideEnabled = 'True';
+      flags.DFIntTextureQualityOverride = String(s.texture);
+    }
+    if (s.grass === 'hidden') {
+      flags.FIntFRMMaxGrassDistance = '0';
+      flags.FIntFRMMinGrassDistance = '0';
+    }
+  });
 }
 async function agSet(patch) {
   closeAllCdd();
@@ -1812,7 +1796,7 @@ let _autoTrimTimer = null;
 async function _autoTrimTick() {
   if (_mixRunning <= 0) return;
   let res;
-  try { res = await api.trimRobloxMemory(); } catch { return; }
+  try { res = await api.trimRobloxMemory(true); } catch { return; }
   if (res && res.ok && res.total > 0) logEntry('info', 'system', `Auto-trimmed ${res.trimmed}/${res.total} Roblox instance(s)`);
 }
 function startAutoTrimLoop() {
@@ -2138,12 +2122,19 @@ async function toggleMultiInstance() {
   }
   await refreshMultiStatus();
 }
-function toggleLowPriority() {
+async function toggleLowPriority() {
   const el = document.getElementById('set-lowpriority');
   const on = el.checked;
+  el.disabled = true;
+  let saved = false;
+  try { saved = await api.saveSettings({ lowPriorityMultiInstance: on }); } catch {}
+  el.disabled = false;
+  if (!saved) {
+    el.checked = settings.lowPriorityMultiInstance !== false;
+    toast(t('perf.prioritySaveErr'), 'err');
+    return;
+  }
   settings.lowPriorityMultiInstance = on;
-  api.saveSettings({ lowPriorityMultiInstance: on });
-  toast(on ? 'Multi-instance priority lowering on' : 'Multi-instance priority lowering off', on ? 'ok' : 'err');
 }
 function toggleLockChannel() {
   const el = document.getElementById('set-lockchannel');
@@ -2298,6 +2289,11 @@ window.addEventListener('resize', () => {
 });
 
 function settingsTab(tab) {
+  const subtitle = document.querySelector('#page-settings .ph-sub');
+  if (subtitle) {
+    subtitle.dataset.i18n = tab === 'themes' ? 'themes.tagline' : 'settings.sub';
+    subtitle.textContent = t(subtitle.dataset.i18n);
+  }
   ['general','performance','roblox','privacy','themes','about'].forEach(t => {
     const panel = document.getElementById('stab-panel-' + t);
     const btn = document.getElementById('stab-' + t);
@@ -2327,7 +2323,7 @@ function goTo(p) {
   document.querySelectorAll('.nav-item').forEach(x => x.classList.remove('active'));
   document.getElementById('page-' + p).classList.add('active');
   document.getElementById('nav-' + p).classList.add('active');
-  if (['generator','tracking','exploits','credits'].includes(p)) document.getElementById('nav-tools')?.classList.add('active');
+  if (['generator','tracking','exploits'].includes(p)) document.getElementById('nav-tools')?.classList.add('active');
   positionNavSlider();
   if (p === 'settings') {
     document.getElementById('stat-count').textContent = accounts.length;
@@ -2381,23 +2377,15 @@ function ensureCardUp(card, id) {
 // Moves the rendered cards so running instances float to the top, without a
 // full re-render (no entrance-animation replay / grid flicker). Stable sort:
 // non-running cards keep their relative order, so drag reorder survives.
-// With folders each folder body sorts internally; the flat grid sorts at root.
 function reorderCardsByStatus() {
   const grid = document.getElementById('grid');
   if (!grid) return;
-  const bodies = Array.from(grid.querySelectorAll('.folder-body'));
-  const scopes = bodies.length ? bodies : [grid];
-  const addCard = grid.querySelector(':scope > .card-add');
-  scopes.forEach(scope => {
-    const cards = Array.from(scope.querySelectorAll(':scope > .card[data-id]'));
-    if (cards.length < 2) return;
-    cards.sort((a, b) => (_launchedIds.has(a.dataset.id) ? 0 : 1) - (_launchedIds.has(b.dataset.id) ? 0 : 1));
-    const frag = document.createDocumentFragment();
-    cards.forEach(c => frag.appendChild(c));
-    if (scope === grid && addCard) grid.insertBefore(frag, addCard);
-    else scope.appendChild(frag);
-  });
-  updateFolderCounts();
+  const cards = Array.from(grid.querySelectorAll(':scope > .card[data-id]'));
+  cards.sort((a, b) => Number(_launchedIds.has(b.dataset.id)) - Number(_launchedIds.has(a.dataset.id)));
+  const frag = document.createDocumentFragment();
+  cards.forEach(card => frag.appendChild(card));
+  grid.insertBefore(frag, grid.querySelector(':scope > .card-add'));
+  refreshAccountStatuses();
 }
 
 function markLaunched(id) {
@@ -2683,77 +2671,6 @@ function _catTagHtml(a) {
   return `<div class="card-cat" style="--cc:${col}"><span class="cat-dot" style="background:${col}"></span>${esc(c.name)}</div>`;
 }
 
-// ── Folders (accounts grouped by category) ─────────────────────────────────
-// Nível 1: reuses the existing categories as collapsible folder sections.
-// No data migration: moving a card across folders just changes categoryId.
-function getCollapsedFolders() {
-  try {
-    const raw = JSON.parse(localStorage.getItem('mr-folder-collapsed') || '[]');
-    return new Set(Array.isArray(raw) ? raw : []);
-  } catch { return new Set(); }
-}
-function toggleFolder(key) {
-  const set = getCollapsedFolders();
-  if (set.has(key)) set.delete(key); else set.add(key);
-  try { localStorage.setItem('mr-folder-collapsed', JSON.stringify([...set])); } catch {}
-  const f = document.querySelector(`#grid .folder[data-cat="${CSS.escape(key)}"]`);
-  if (f) f.classList.toggle('collapsed', set.has(key));
-}
-// Groups the visible list by category (settings order, uncategorized last).
-// Orphaned categoryIds (category deleted but account kept it) fall back to
-// the uncategorized group instead of vanishing.
-function groupAccountsByFolder(list) {
-  const groups = [];
-  const byKey = new Map();
-  for (const a of list) {
-    let key = a.categoryId || 'none';
-    if (key !== 'none' && !categories.some(c => c.id === key)) key = 'none';
-    let g = byKey.get(key);
-    if (!g) {
-      g = { key, cat: key === 'none' ? null : categories.find(c => c.id === key), cards: [] };
-      byKey.set(key, g);
-      groups.push(g);
-    }
-    g.cards.push(a);
-  }
-  groups.sort((x, y) => {
-    if (x.key === 'none') return 1;
-    if (y.key === 'none') return -1;
-    return categories.findIndex(c => c.id === x.key) - categories.findIndex(c => c.id === y.key);
-  });
-  return groups;
-}
-function folderHtml(g, viewCls) {
-  const collapsed = getCollapsedFolders().has(g.key);
-  const run = g.cards.filter(a => _launchedIds.has(a.id)).length;
-  const color = g.cat ? (g.cat.color || catColor(g.cat.id)) : 'var(--t3)';
-  const name = g.cat ? g.cat.name : t('accounts.noCategory');
-  return `<div class="folder${collapsed ? ' collapsed' : ''}" data-cat="${esc(g.key)}">
-    <div class="folder-head" onclick="toggleFolder('${esc(g.key)}')">
-      <span class="material-icons-round folder-chev">expand_more</span>
-      <span class="folder-dot" style="background:${esc(color)}"></span>
-      <span class="folder-name">${esc(name)}</span>
-      <span class="folder-count"><b>${run}</b> / ${g.cards.length}</span>
-      <span class="folder-sp"></span>
-      <button class="btn btn-ghost folder-launch" onclick="event.stopPropagation();folderLaunch('${esc(g.key)}')" title="${esc(t('folders.launch'))}" aria-label="${esc(t('folders.launch'))}">
-        <span class="material-icons-round" style="font-size:14px">play_arrow</span><span>${esc(t('folders.launch'))}</span>
-      </button>
-    </div>
-    <div class="grid folder-body${viewCls}" data-cat="${esc(g.key)}">${g.cards.map((a, i) => cardHtml(a, i)).join('')}</div>
-  </div>`;
-}
-// Recomputes the running/total pills after live status changes (the push
-// handlers move cards without a full render).
-function updateFolderCounts() {
-  refreshAccountStatuses();
-  document.querySelectorAll('#grid .folder').forEach(f => {
-    const cards = f.querySelectorAll('.card[data-id]');
-    let run = 0;
-    cards.forEach(c => { if (_launchedIds.has(c.dataset.id)) run++; });
-    const el = f.querySelector('.folder-count');
-    if (el) el.innerHTML = '<b>' + run + '</b> / ' + cards.length;
-  });
-}
 let _folderLaunchBusy = false;
 async function folderLaunch(key) {
   if (_folderLaunchBusy) return;
@@ -2845,6 +2762,9 @@ function openKeySettings() {
 
 
 function cardHtml(a, i) {
+  const description = a.description?.trim();
+  const note = description ? `<button type="button" class="account-note" aria-expanded="false"
+    title="${esc(t('rework.showNote'))}" onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')">${esc(description)}</button>` : '';
   return `
     <div class="card${_launchedIds.has(a.id) ? ' is-live' : ''}${_homeIds.has(a.id) ? ' is-home' : ''}${_cookieStatus[a.id] === 'dead' ? ' cookie-dead' : ''}${_cookieStatus[a.id] === 'blocked' ? ' cookie-blocked' : ''}${_selectMode && _selectedIds.has(a.id) ? ' is-selected' : ''}${_selectMode ? ' select-mode' : ''}" data-id="${a.id}" style="animation-delay:${Math.min(i, 20) * 18}ms" onclick="${_selectMode ? `if(!event.target.closest('button'))toggleSelectCard('${a.id}')` : ''}">
       ${_selectMode ? `<div class="card-check${_selectedIds.has(a.id) ? ' checked' : ''}" onclick="event.stopPropagation();toggleSelectCard('${a.id}')"><span class="material-icons-round">check</span></div>` : ''}
@@ -2861,6 +2781,7 @@ function cardHtml(a, i) {
         ${_homeIds.has(a.id) ? `<div class="card-home-badge">${esc(t('accounts.home'))}</div>` : ''}
         ${_catTagHtml(a)}
       </div>
+      ${note}
       <span class="card-state" data-state="${accountUiState(a).state}">${esc(accountUiState(a).label)}</span>
       <div class="card-game ${a.gameTarget ? 'visible' : ''}" id="gt-${a.id}" title="${esc(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget))}">${a.gameTarget ? esc(truncate(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget), 36)) : esc(t('accounts.noTarget') === 'accounts.noTarget' ? '—' : t('accounts.noTarget'))}</div>
       <div class="card-row">
@@ -2898,26 +2819,13 @@ function render() {
   grid.classList.toggle('list-view', _acctView === 'list');
   if (!list.length) {
     grid.classList.remove('list-view');
-    grid.classList.remove('has-folders');
     grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--t3);font-size:12.5px;padding:40px 0">' + esc(t('accounts.noMatch')) + '</div>';
     return;
   }
-  const viewCls = _acctView === 'list' ? ' list-view' : '';
-  const groups = groupAccountsByFolder(list);
   const addTile = `<div class="card-add" onclick="openLogin()"><span class="material-icons-round card-add-icon">add</span><span class="card-add-label">${esc(t('accounts.addAccount'))}</span></div>`;
-  // Folder mode when there is anything to group by: several groups, or a
-  // single categorized one. A lone uncategorized list keeps the classic flat
-  // grid so users without categories see zero visual change.
-  if (_acctView === 'list') {
-    grid.classList.remove('has-folders');
-    grid.innerHTML = list.map(workspaceAccountRow).join('');
-  } else if (groups.length > 1 || (groups.length === 1 && groups[0].cat)) {
-    grid.classList.add('has-folders');
-    grid.innerHTML = groups.map(g => folderHtml(g, viewCls)).join('') + addTile;
-  } else {
-    grid.classList.remove('has-folders');
-    grid.innerHTML = list.map((a, i) => cardHtml(a, i)).join('') + addTile;
-  }
+  grid.innerHTML = _acctView === 'list'
+    ? list.map(workspaceAccountRow).join('')
+    : list.map(cardHtml).join('') + addTile;
   loadAvatarsBatch(list);
   list.forEach(a => { if (a.gameTarget && !_gameNameCache[a.id]) fetchGameName(a.id, a.gameTarget); });
   checkCookieHealth(list);
@@ -3161,15 +3069,10 @@ function _acctLabel(id) {
 // categories, launch tracking, cookie checks) or from backend calls already
 // being polled -- nothing is invented. Each card/row navigates to the exact
 // screen that shows that information.
-function _dashRunning() { return _launchedIds.size; }
 function _dashExpired() {
   let n = 0;
   for (const a of accounts) if (_cookieStatus[a.id] === 'dead' || _cookieStatus[a.id] === 'blocked' || a._cookieInvalid) n++;
   return n;
-}
-function _dashStat(icon, tone, num, label, nav) {
-  return `<button class="dash-card" onclick="${nav}"><span class="dash-ic ${tone}"><span class="material-icons-round">${icon}</span></span>` +
-    `<span class="dash-num">${num}</span><span class="dash-lbl">${esc(label)}</span></button>`;
 }
 function _dashRow(iconCls, icon, name, val, nav) {
   return `<button class="dash-row ${iconCls}" onclick="${nav}"><span class="material-icons-round">${icon}</span>` +
@@ -3182,28 +3085,15 @@ function _fmtBackupTime(ts) {
 function renderDashboard() {
   const page = document.getElementById('page-dashboard');
   if (!page) return;
-  const running = _dashRunning();
-  const statsEl = document.getElementById('dash-stats');
-  if (statsEl) {
-    statsEl.innerHTML = [
-      _dashStat('manage_accounts', 'ac', accounts.length, t('dash.total'), "goTo('accounts')"),
-      _dashStat('rocket_launch', 'green', running, t('dash.running'), "goTo('accounts');setAcctFilter('running')"),
-      _dashStat('pause_circle_outline', 'muted', Math.max(0, accounts.length - running), t('dash.offline'), "goTo('accounts');setAcctFilter('idle')"),
-      _dashStat('videogame_asset', 'cyan', _mixRunning, t('dash.instances'), "goTo('mixer')"),
-      _dashStat('label', 'purple', categories.length, t('dash.categories'), 'openCategories()'),
-      _dashStat('label_off', 'amber', accounts.filter(a => !a.categoryId).length, t('dash.noCategory'), "goTo('accounts');setAcctFilter('nocat')"),
-      _dashStat('inventory_2', 'blue', packages.length, t('dash.groups'), "goTo('packages')"),
-      _dashStat('delete', 'red', trashedAccounts.length, t('dash.trash'), 'openTrash()'),
-    ].join('');
-  }
   const sub = document.getElementById('dash-sub');
-  if (sub) sub.textContent = t('dash.summary', { total: accounts.length, running: running, cats: categories.length });
+  if (sub) sub.textContent = t('rework.overview');
   const alertsEl = document.getElementById('dash-alerts');
   if (alertsEl) {
     const expired = _dashExpired(), trash = trashedAccounts.length;
     const rows = [];
     if (expired) rows.push(_dashRow('red', 'error_outline', t('dash.expiredCookies', { n: expired, s: expired !== 1 ? 's' : '' }), expired, "goTo('accounts');setAcctFilter('invalid-first')"));
     if (trash) rows.push(_dashRow('amber', 'delete', t('dash.accountsInTrash', { n: trash, s: trash !== 1 ? 's' : '' }), trash, 'openTrash()'));
+    alertsEl.parentElement.hidden = rows.length === 0;
     alertsEl.innerHTML = rows.length ? rows.join('') : '<div class="dash-empty"><span class="material-icons-round">check_circle</span>' + esc(t('dash.noAlerts')) + '</div>';
   }
   const catsEl = document.getElementById('dash-cats');
@@ -3415,7 +3305,7 @@ function updateGameLabel(accountId) {
 function truncate(s, n) { return s.length > n ? s.slice(0, n) + '\u2026' : s; }
 
 let _dragSaveTimer = null;
-let _dragging = null, _dragClone = null, _dragOffX = 0, _dragOffY = 0, _dragOverId = null, _dragFromCat = null;
+let _dragging = null, _dragClone = null, _dragOffX = 0, _dragOffY = 0, _dragOverId = null;
 
 function initDrag() {
   const grid = document.getElementById('grid');
@@ -3430,7 +3320,6 @@ function initDrag() {
       e.preventDefault();
 
       _dragging = card;
-      _dragFromCat = card.closest('.folder')?.dataset.cat || null;
       const rect = card.getBoundingClientRect();
       _dragOffX = e.clientX - rect.left;
       _dragOffY = e.clientY - rect.top;
@@ -3481,8 +3370,6 @@ function onDragMove(e) {
   if (newId === _dragOverId) return; // already settled against this neighbour
   _dragOverId = newId;
 
-  // Move the dragged node in place instead of a full re-render. The drop
-  // container is the target's own parent, so cards can move across folders.
   const grid = document.getElementById('grid');
   const cards = Array.from(grid.querySelectorAll('.card[data-id]'));
   const srcPos = cards.indexOf(_dragging);
@@ -3509,23 +3396,9 @@ function onDragEnd() {
   document.removeEventListener('mouseup', onDragEnd);
 
   if (_dragClone) { _dragClone.remove(); _dragClone = null; }
-  // Dropped into another folder: adopt the target folder's category.
-  if (_dragging) {
-    _dragging.style.opacity = '';
-    const toCat = _dragging.closest('.folder')?.dataset.cat || null;
-    if (toCat !== _dragFromCat) {
-      const id = _dragging.dataset.id;
-      const a = accounts.find(x => x.id === id);
-      const newCat = toCat && toCat !== 'none' ? toCat : null;
-      if (a && (a.categoryId || null) !== newCat) {
-        a.categoryId = newCat;
-        api.updateAccount(id, { categoryId: newCat }).catch(() => {});
-      }
-    }
-    _dragging = null;
-  }
+  if (_dragging) _dragging.style.opacity = '';
+  _dragging = null;
   _dragOverId = null;
-  _dragFromCat = null;
 
   // settle the DOM and rebind the drag handlers with one render
   render();
@@ -3784,9 +3657,7 @@ function openEdit(id) {
   editAcc = accounts.find(a => a.id === id); if (!editAcc) return;
   document.getElementById('edit-title').textContent = t('edit.title');
   document.getElementById('edit-head-name').textContent = editAcc.username || 'Unknown';
-  document.getElementById('edit-head-meta').textContent =
-    (editAcc.username ? '@' + editAcc.username : '') +
-    (editAcc.userId ? (editAcc.username ? ' · ' : '') + 'ID ' + editAcc.userId : '');
+  document.getElementById('edit-head-meta').textContent = editAcc.userId ? 'ID ' + editAcc.userId : '';
   // Letter fallback first, then swap in the cached headshot if we have one.
   const av = document.getElementById('edit-av');
   av.innerHTML = esc((editAcc.username || '?')[0].toUpperCase());
@@ -3794,7 +3665,14 @@ function openEdit(id) {
     av.innerHTML = '<img src="' + esc(_avatarCache[editAcc.userId]) + '" alt=""/>';
   }
   document.getElementById('in-nickname').value = editAcc.nickname || '';
-  document.getElementById('in-description').value = editAcc.description || '';
+  const note = document.getElementById('in-description');
+  note.value = editAcc.description || '';
+  note.oninput = () => {
+    document.getElementById('description-count').textContent = Array.from(note.value).length;
+  };
+  note.oninput();
+  document.getElementById('in-password').type = 'password';
+  document.getElementById('pass-vis-icon').textContent = 'visibility_off';
   closeAllCdd();
   renderCategorySelector(editAcc.categoryId || '');
   const refreshBtn = document.getElementById('edit-refresh-btn');
@@ -3887,9 +3765,7 @@ async function refreshEditFromRoblox() {
       if (idx !== -1) accounts[idx] = updated;
       editAcc = updated;
       document.getElementById('edit-head-name').textContent = updated.username || 'Unknown';
-      document.getElementById('edit-head-meta').textContent =
-        (updated.username ? '@' + updated.username : '') +
-        (updated.userId ? (updated.username ? ' · ' : '') + 'ID ' + updated.userId : '');
+      document.getElementById('edit-head-meta').textContent = updated.userId ? 'ID ' + updated.userId : '';
       toast(t('acct.refreshed'), 'ok');
     }
   } catch (e) {
@@ -4506,6 +4382,7 @@ async function reloadAllData() {
   trashedAccounts = loaded.filter(a => a.trashed);
   settings = await api.loadSettings();
   packages = await api.loadPackages();
+  updateAppBackground('restore');
   // After a backup restore, settings.uiPrefs holds theme/language.
   try {
     if (settings && settings.uiPrefs) {
@@ -4513,7 +4390,6 @@ async function reloadAllData() {
       _loadCustomThemes();
       applyTheme(currentTheme());
       _applyBorderRadius();
-      _applyTextureIntensity();
       document.body.classList.toggle('high-contrast', _highContrast());
       if (settings.language && LANG_META[settings.language]) setLanguage(settings.language, false);
       renderThemePage();
@@ -6196,72 +6072,89 @@ async function searchRobloxGamesUncached(query) {
 function filterCharts(val) { Hub.search(val); }
 // ── Mixer (graphics / fps / volume / kill) ─────────────────────────────────
 const FF_GFX = 'DFIntDebugFRMQualityLevelOverride';
-const FF_FPS = 'DFIntTaskSchedulerTargetFps';
 let _volTimer = null, _mixRunning = 0;
 
+function mixSet(id, value, disabled = false) {
+  const slider = document.getElementById('mix-' + id);
+  const field = document.getElementById('mix-' + id + '-val');
+  slider.value = value;
+  field.value = slider.value;
+  slider.disabled = field.disabled = disabled;
+  updateSliderFill(slider);
+}
+
 async function mixInit() {
-  // Pull current values from saved Fast Flags + settings.
-  let flags = {};
-  try { flags = (await api.readFFlags()) || {}; } catch {}
-
-  // Graphics
-  const gfxRaw = flags[FF_GFX];
-  const gfxAuto = (gfxRaw === undefined || gfxRaw === null || gfxRaw === '');
-  document.getElementById('mix-gfx-auto').checked = gfxAuto;
-  const gfxVal = clampInt(gfxRaw, 1, 21, 10);
-  document.getElementById('mix-gfx').value = gfxVal;
-  document.getElementById('mix-gfx-val').textContent = gfxAuto ? 'Auto' : gfxVal;
-  document.getElementById('mix-gfx').disabled = gfxAuto;
-
-  // FPS - read from GlobalBasicSettings_13.xml via new ipc
+  await _fflagWriteLock;
   try {
-    const fpsCap = await api.readFpsCap();
-    const fpsUnl = (fpsCap === 0);
-    document.getElementById('mix-fps-unl').checked = fpsUnl;
-    document.getElementById('mix-fps').value = fpsUnl ? 60 : Math.max(10, fpsCap || 60);
-    document.getElementById('mix-fps-val').textContent = fpsUnl ? '\u221e' : (fpsCap || 60);
-    document.getElementById('mix-fps').disabled = fpsUnl;
-  } catch {}
-
-  // Volume
-  const vol = (typeof settings.masterVolume === 'number') ? settings.masterVolume : 100;
-  document.getElementById('mix-vol').value = vol;
-  document.getElementById('mix-vol-val').textContent = vol + '%';
-
-  updateSliderFill(document.getElementById('mix-gfx'));
-  updateSliderFill(document.getElementById('mix-fps'));
-  updateSliderFill(document.getElementById('mix-vol'));
+    const flags = await api.readFFlags();
+    if (!flags || typeof flags !== 'object' || Array.isArray(flags)) throw Error();
+    const quality = flags[FF_GFX];
+    const auto = quality == null || quality === '';
+    document.getElementById('mix-gfx-auto').checked = auto;
+    mixSet('gfx', clampInt(quality, 1, 21, 10), auto);
+  } catch { toast(t('mixer.graphicsError'), 'err'); }
+  try {
+    const fps = await api.readFpsCap();
+    // Desktop writes 9999 as the unlimited sentinel, web also accepts 0.
+    const unlimited = fps === 0 || fps === 9999;
+    document.getElementById('mix-fps-unl').checked = unlimited;
+    mixSet('fps', unlimited ? 60 : fps, unlimited);
+  } catch { toast(t('mixer.fpsError'), 'err'); }
+  mixSet('vol', settings.masterVolume ?? 100);
   mixRefreshRunning();
 }
 
-// FPS
-function mixFpsInput(v) {
-  v = parseInt(v, 10);
-  const snapped = v >= 9999 ? 9999 : Math.round(v / 5) * 5;
-  const sl = document.getElementById('mix-fps');
-  if (sl.value != snapped) sl.value = snapped;
-  document.getElementById('mix-fps-val').textContent = snapped;
-  updateSliderFill(sl);
+function mixType(id) {
+  const field = document.getElementById('mix-' + id + '-val');
+  if (!field.validity.valid) return;
+  const slider = document.getElementById('mix-' + id);
+  slider.value = field.valueAsNumber;
+  updateSliderFill(slider);
 }
-async function mixFpsUnlToggle() {
-  const unl = document.getElementById('mix-fps-unl').checked;
-  document.getElementById('mix-fps').disabled = unl;
-  if (unl) {
-    document.getElementById('mix-fps-val').textContent = '\u221e';
-    const res = await api.writeFpsCap(0);
-    if (res && res.ok === false) toast(res.error || 'Failed to set FPS cap', 'err');
-    else toast(t('mixer.fpsUnlimited'), 'ok');
-  } else {
-    mixFpsCommit();
+
+function mixSlide(id) {
+  const slider = document.getElementById('mix-' + id);
+  document.getElementById('mix-' + id + '-val').value = slider.value;
+  updateSliderFill(slider);
+  if (id === 'vol') {
+    clearTimeout(_volTimer);
+    _volTimer = setTimeout(() => api.setRobloxVolume(Number(slider.value)).catch(() => {}), 90);
   }
 }
-async function mixFpsCommit() {
-  if (document.getElementById('mix-fps-unl').checked) return;
-  const v = parseInt(document.getElementById('mix-fps').value, 10);
-  document.getElementById('mix-fps-val').textContent = v;
-  const res = await api.writeFpsCap(v);
-  if (res && res.ok === false) { toast(res.error || 'Failed to set FPS cap', 'err'); return; }
-  toast(t('mixer.fpsCap', { v: v }), 'ok');
+
+function mixToggle(id, disabled) {
+  mixSet(id, document.getElementById('mix-' + id).value, disabled);
+  return mixCommit(id);
+}
+
+async function mixCommit(id) {
+  const field = document.getElementById('mix-' + id + '-val');
+  if (!field.disabled && !field.reportValidity()) return;
+  const v = field.valueAsNumber;
+  if (id === 'gfx') {
+    const auto = field.disabled;
+    const ok = await updateGraphicsFlags(flags => {
+      if (auto) delete flags[FF_GFX];
+      else flags[FF_GFX] = String(v);
+    });
+    if (!ok) return toast(t('mixer.graphicsError'), 'err');
+    toast(t(auto ? 'mixer.gfxAuto' : 'mixer.gfxQuality', { v }), 'ok');
+  } else if (id === 'fps') {
+    const unlimited = field.disabled;
+    try {
+      const result = await api.writeFpsCap(unlimited ? 9999 : v);
+      if (!result?.ok) return toast(result?.error || t('mixer.fpsError'), 'err');
+      toast(t(unlimited ? 'mixer.fpsUnlimited' : 'mixer.fpsCap', { v }), 'ok');
+    } catch { toast(t('mixer.fpsError'), 'err'); }
+  } else {
+    clearTimeout(_volTimer);
+    const [save, live] = await Promise.allSettled([api.saveSettings({ masterVolume: v }), api.setRobloxVolume(v)]);
+    if (save.value) settings.masterVolume = v;
+    else toast(t('mixer.volUnsaved'), 'err');
+    if (!live.value?.ok) toast(t('mixer.volumeFail'), 'err');
+    else if (live.value.count !== 0) toast(t('mixer.volumeSet', { v }), 'ok');
+    else if (save.value) toast(t('mixer.volSaved'), 'ok');
+  }
 }
 
 function clampInt(v, min, max, dflt) {
@@ -6479,17 +6372,19 @@ async function mixRefreshRunning() {
   // syncs the real set every 3s, so a guess could only mislabel cards.
 }
 
-// Merge a single key into the on-disk Fast Flags without disturbing others.
+// The mixer, advanced settings and rendering engine share a single JSON file.
 let _fflagWriteLock = Promise.resolve();
-async function mixWriteFlag(key, value) {
+function updateGraphicsFlags(change) {
   _fflagWriteLock = _fflagWriteLock.then(async () => {
-    let flags = {};
-    try { flags = (await api.readFFlags()) || {}; } catch {}
-    if (value === null) delete flags[key];
-    else flags[key] = String(value);
-    try { await api.writeFFlags(flags); } catch {}
-  });
-  await _fflagWriteLock;
+    const flags = await api.readFFlags();
+    if (!flags || typeof flags !== 'object' || Array.isArray(flags)) return false;
+    const before = JSON.stringify(flags);
+    change(flags);
+    if (JSON.stringify(flags) === before) return true;
+    const result = await api.writeFFlags(flags);
+    return result === true || result?.ok === true;
+  }).catch(() => false);
+  return _fflagWriteLock;
 }
 
 // ── Rendering engine (Settings > Performance) ────────────────────────────
@@ -6503,19 +6398,15 @@ const RENDER_ENGINE_FLAGS = {
 const RENDER_ENGINE_LABELS = { '': 'Automatic', d3d11: 'Direct3D 11', opengl: 'OpenGL', vulkan: 'Vulkan' };
 
 async function renderEngineInit() {
-  let flags = {};
-  try { flags = (await api.readFFlags()) || {}; } catch {}
-  // Purge a stale D3D9 flag from before it was removed -- forcing it now
-  // crashes the client on launch instead of degrading gracefully.
-  if ('FFlagDebugGraphicsPreferD3D9' in flags) {
-    delete flags['FFlagDebugGraphicsPreferD3D9'];
-    try { await api.writeFFlags(flags); } catch {}
-  }
   let current = '';
-  for (const [engine, flagName] of Object.entries(RENDER_ENGINE_FLAGS)) {
-    if (String(flags[flagName]).toLowerCase() === 'true') { current = engine; break; }
-  }
-  renderEngineUpdateUI(current);
+  const ok = await updateGraphicsFlags(flags => {
+    delete flags.FFlagDebugGraphicsPreferD3D9;
+    for (const [engine, flagName] of Object.entries(RENDER_ENGINE_FLAGS)) {
+      if (String(flags[flagName]).toLowerCase() === 'true') { current = engine; break; }
+    }
+  });
+  if (ok) renderEngineUpdateUI(current);
+  else toast(t('mixer.graphicsError'), 'err');
 }
 
 function renderEngineUpdateUI(engine) {
@@ -6526,13 +6417,13 @@ function renderEngineUpdateUI(engine) {
 }
 
 async function setRenderEngine(engine) {
-  let flags = {};
-  try { flags = (await api.readFFlags()) || {}; } catch {}
-  for (const flagName of Object.values(RENDER_ENGINE_FLAGS)) delete flags[flagName];
-  if (engine && RENDER_ENGINE_FLAGS[engine]) flags[RENDER_ENGINE_FLAGS[engine]] = 'True';
-  try { await api.writeFFlags(flags); } catch {}
-  renderEngineUpdateUI(engine);
   closeAllCdd();
+  const ok = await updateGraphicsFlags(flags => {
+    for (const flagName of Object.values(RENDER_ENGINE_FLAGS)) delete flags[flagName];
+    if (engine && RENDER_ENGINE_FLAGS[engine]) flags[RENDER_ENGINE_FLAGS[engine]] = 'True';
+  });
+  if (!ok) return toast(t('mixer.graphicsError'), 'err');
+  renderEngineUpdateUI(engine);
   toast(t('mixer.renderEngine', { eng: RENDER_ENGINE_LABELS[engine] || t('settings.renderAutomatic') }), 'ok');
 }
 
@@ -6592,55 +6483,6 @@ function updateSliderFill(el) {
 document.addEventListener('input', e => {
   if (e.target.matches && e.target.matches('input[type="range"]')) updateSliderFill(e.target);
 });
-
-// Graphics
-function mixGfxInput(v) {
-  document.getElementById('mix-gfx-val').textContent = v;
-  updateSliderFill(document.getElementById('mix-gfx'));
-}
-async function mixGfxAutoToggle() {
-  const auto = document.getElementById('mix-gfx-auto').checked;
-  document.getElementById('mix-gfx').disabled = auto;
-  if (auto) {
-    document.getElementById('mix-gfx-val').textContent = 'Auto';
-    await mixWriteFlag(FF_GFX, null);
-    toast(t('mixer.gfxAuto'), 'ok');
-  } else {
-    await mixGfxCommit();
-  }
-}
-async function mixGfxCommit() {
-  if (document.getElementById('mix-gfx-auto').checked) return;
-  const v = document.getElementById('mix-gfx').value;
-  document.getElementById('mix-gfx-val').textContent = v;
-  await mixWriteFlag(FF_GFX, v);
-  toast(t('mixer.gfxQuality', { v: v }), 'ok');
-}
-
-// Volume - applies live while dragging (debounced so we don't spawn the helper
-// on every drag tick), and saves + confirms on release.
-function mixVolInput(v) {
-  document.getElementById('mix-vol-val').textContent = v + '%';
-  updateSliderFill(document.getElementById('mix-vol'));
-  clearTimeout(_volTimer);
-  _volTimer = setTimeout(() => { api.setRobloxVolume(parseInt(v, 10)); }, 90);
-}
-function mixVolCommit() {
-  const v = parseInt(document.getElementById('mix-vol').value, 10);
-  document.getElementById('mix-vol-val').textContent = v + '%';
-  updateSliderFill(document.getElementById('mix-vol'));
-  settings.masterVolume = v;
-  api.saveSettings({ masterVolume: v });
-  clearTimeout(_volTimer);
-  _volTimer = setTimeout(async () => {
-    const res = await api.setRobloxVolume(v);
-    if (res && res.ok) {
-      toast(t('mixer.volumeSet', { v: v }), 'ok');
-    } else {
-      toast(t('mixer.volumeFail') + (res && res.error ? ': ' + res.error : ''), 'err');
-    }
-  }, 60);
-}
 
 // Kill all — safety confirm: first click starts a 3s countdown ("Confirmar
 // (3)" → "(2)" → "(1)") during which the button is disabled, then the button
@@ -6751,17 +6593,14 @@ async function doKillAll() {
 async function mixApply() {
   const btn = document.getElementById('mix-relaunch-btn');
   if (btn.disabled) return;
+  const ids = ['gfx', 'fps', 'vol'];
+  if (!ids.every(id => document.getElementById('mix-' + id + '-val').reportValidity())) return;
   btn.disabled = true;
-  const orig = btn.innerHTML;
-
-  await mixGfxCommit();
-  await mixFpsCommit();
-  const volValue = parseInt(document.getElementById('mix-vol').value, 10);
-  try { await api.setRobloxVolume(volValue); } catch {}
-
-  btn.disabled = false;
-  btn.innerHTML = orig;
-  toast(t('settings.applied'), 'ok');
+  try {
+    await Promise.all(ids.map(mixCommit));
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function mixTrimMemory(btnId = 'set-trim-btn') {
@@ -6797,7 +6636,7 @@ const MAN_ADJ = [
   'Shadow','Neon','Cosmic','Turbo','Quantum','Mighty','Sneaky','Lucky','Wild','Bold',
   'Crimson','Azure','Jade','Amber','Onyx','Solar','Lunar','Aero','Blaze','Vivid',
   'Prime','Ultra','Mega','Hyper','Alpha','Omega','Pixel','Ninja','Samurai','Viking',
-  'Pirate','Astro','Retro','Magic','Dark','Light','Rapid','Feroz','Veloz','Astuto',
+  'Pirate','Astro','Retro','Magic','Dark','Light','Nimble','Bright','Quick','Wise',
 ];
 const MAN_NOUN = [
   'Wolf','Dragon','Falcon','Tiger','Shark','Eagle','Storm','Frost','Thunder','Viper',
@@ -6824,36 +6663,77 @@ function manRandomInt(max) {
   return buf[0] % max;
 }
 
-function manRandomUsername() {
-  // Keep generating until the username doesn't collide with an existing
-  // account (the user asked for this to avoid wasting signup attempts).
-  const existing = new Set(accounts.map(a => (a.username || '').toLowerCase()));
-  const pickNoun = () => MAN_NOUN[manRandomInt(MAN_NOUN.length)];
-  const pickAdj = () => MAN_ADJ[manRandomInt(MAN_ADJ.length)];
-  const digits = n => {
-    let s = '';
-    for (let i = 0; i < n; i++) s += String(manRandomInt(10));
-    return s;
-  };
-  let tries = 0;
-  while (tries++ < 200) {
-    const style = manRandomInt(4);
-    let username;
-    if (style === 0) {
-      username = pickNoun() + String(10000 + manRandomInt(90000)); // Wolf48392
-    } else if (style === 1) {
-      username = (pickAdj() + pickNoun() + digits(2 + manRandomInt(2))).slice(0, 20); // SwiftWolf42
-    } else if (style === 2) {
-      username = pickNoun() + '_' + digits(3 + manRandomInt(2)); // Wolf_482
+const MAN_PT_NOUN = 'Sol Mar Ceu Lua Nuvem Raio Trovao Brisa Rio Vento Folha Onda Chama Raposa Lobo Corvo Gato Urso Onca Tucano Peixe Cobra Tatu Lince Fera Gelo Neve Lago Pedra Vale Monte Serra Rocha Praia Ilha Estrela Cometa Pipa Mago Rei Rainha Herói Arco Fada Lenda Sombra Luz Chuva Orvalho Horizonte Garoa Faísca Farol Noite Aurora Trilha Eco Som Ritmo Nota Seda Prisma Cristal Crista Mel'.normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(' ');
+const MAN_PT_ADJ = 'Azul Solar Lunar Estelar Veloz Feroz Livre Leve Suave Verde Forte Real Vital Feliz Nobre Astral Neon Selvagem Dourado Preto Roxo Raro Bravo Calmo Antigo Belo Secreto Rubi Prata Novo Claro Frio Alto Doce Quente Lento Misterioso Magico Turbo'.split(' ');
+
+function nameBatch(options, excluded, amount = 6) {
+  const { style, language, prefix, suffix, min, max, digits, underscore } = options;
+  const seen = new Set(excluded.map(name => name.toLowerCase()));
+  const names = [];
+  const pick = list => list[manRandomInt(list.length)];
+  const fixed = prefix.length + suffix.length;
+  const symbols = Number(digits) + Number(underscore);
+  if (!/^[a-zA-Z0-9]*$/.test(prefix + suffix) || (!digits && /\d/.test(prefix + suffix))
+      || !Number.isInteger(min) || !Number.isInteger(max) || min < 3 || max > 20
+      || min > max || fixed + symbols + 2 > max) return [];
+  for (let attempt = 0; attempt < 400 && names.length < amount; attempt++) {
+    const pt = language === 'pt' || (language === 'mix' && manRandomInt(2));
+    const mode = style === 'mix' ? pick(['pair','invent','short']) : style;
+    const limit = mode === 'short' ? Math.min(8, max) : max;
+    const lower = Math.max(min, fixed + symbols + 2);
+    if (lower > limit) continue;
+    const length = lower + manRandomInt(limit - lower + 1);
+    const count = digits ? 1 + manRandomInt(Math.min(3, length - fixed - 2 - Number(underscore))) : 0;
+    const room = length - fixed - count - Number(underscore);
+    let left, right;
+    if (mode === 'pair') {
+      left = pick(pt ? MAN_PT_NOUN : MAN_ADJ);
+      right = pick(pt ? MAN_PT_ADJ : MAN_NOUN);
+      const size = fixed + left.length + right.length + count + Number(underscore);
+      if (size < min || size > max) continue;
     } else {
-      username = (pickAdj() + digits(3 + manRandomInt(2)) + pickNoun()).slice(0, 20); // Swift482Wolf
+      const consonants = pt ? 'bcdfglmnprstvz' : 'bcdfghjklmnprstvwxyz';
+      let word = '';
+      const offset = manRandomInt(2);
+      for (let i = 0; i < room; i++) {
+        word += pick((i + offset) % 2 ? 'aeiou' : consonants);
+      }
+      const split = 1 + manRandomInt(room - 1);
+      left = word[0].toUpperCase() + word.slice(1, split);
+      right = word.slice(split);
+      if (manRandomInt(2)) right = right[0].toUpperCase() + right.slice(1);
     }
-    if (username.length < 3 || username.length > 20) continue;
-    if (!existing.has(username.toLowerCase())) return username;
+    const number = Array.from({length: count}, () => manRandomInt(10)).join('');
+    const core = left + (underscore ? '_' : '') + right;
+    const name = prefix + (manRandomInt(3) ? core + number : number + core) + suffix;
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    names.push(name);
   }
-  // Fallback: extremely unlikely, but if every possible combo collides (e.g.
-  // tens of thousands of accounts), append a counter.
-  return MAN_NOUN[manRandomInt(MAN_NOUN.length)] + Date.now().toString(36);
+  return names;
+}
+
+function manSuggestions() {
+  const options = {};
+  for (const field of document.querySelectorAll('#name-options [name]')) {
+    options[field.name] = field.type === 'checkbox' ? field.checked :
+      field.type === 'number' ? field.valueAsNumber : field.value.trim();
+  }
+  const excluded = accounts.map(a => a.username || '');
+  if (_manualCreds) excluded.push(_manualCreds.username);
+  const names = nameBatch(options, excluded);
+  const list = document.getElementById('name-preview');
+  list.replaceChildren();
+  if (!names.length) list.textContent = t('gen.invalid');
+  for (const name of names) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-ghost';
+    button.textContent = name;
+    button.onclick = () => manGen(name);
+    list.append(button);
+  }
+  return names;
 }
 
 function manRandomPassword() {
@@ -6899,29 +6779,35 @@ function manRenderCreds() {
   manSetStatus('hidden', '');
 }
 
-async function manGen() {
-  const genBtn = document.getElementById('man-gen-btn');
-  if (genBtn) genBtn.disabled = true;
+let manBusy = false;
+async function manGen(selected) {
+  if (manBusy) return;
+  const names = selected ? [selected] : manSuggestions();
+  if (!names.length) return;
+  manBusy = true;
+  const add = document.getElementById('man-add-btn');
+  add.disabled = true;
   manSetStatus('load', '<div class="spin"></div>' + esc(t('gen.man.checking')));
-  // Generate a username that is BOTH unused locally and free on Roblox itself
-  // (the Roblox username-validation endpoint: code 0 = available, code 1 =
-  // already in use, other codes = invalid format).
-  let username = manRandomUsername();
-  for (let i = 0; i < 20; i++) {
-    try {
-      const res = await api.robloxGet('https://auth.roblox.com/v1/usernames/validate?Username=' + encodeURIComponent(username) + '&Birthday=2000-01-01');
-      const code = res && res.data && res.data.code;
-      if (code === 0) break; // free on Roblox → done
-      username = manRandomUsername(); // taken or invalid → try another
-    } catch {
-      break; // offline / rate-limited → accept the generated one rather than block
+  try {
+    for (const username of names) {
+      let code;
+      try {
+        const result = await api.robloxGet('https://auth.roblox.com/v1/usernames/validate?Username=' + encodeURIComponent(username) + '&Birthday=2000-01-01');
+        code = result?.data?.code;
+      } catch { /* Offline suggestions can still be reviewed. */ }
+      if (typeof code === 'number' && code !== 0) continue;
+      _manualCreds = { username, password: manRandomPassword() };
+      _manualResult = null;
+      try { localStorage.setItem('mr_manual_creds', JSON.stringify(_manualCreds)); } catch {}
+      manRenderCreds();
+      if (code !== 0) manSetStatus('', esc(t('gen.unchecked')));
+      return;
     }
+    manSetStatus('err', esc(t('gen.unavailable')));
+  } finally {
+    manBusy = false;
+    add.disabled = !_manualCreds;
   }
-  _manualCreds = { username, password: manRandomPassword() };
-  _manualResult = null;
-  try { localStorage.setItem('mr_manual_creds', JSON.stringify(_manualCreds)); } catch {}
-  if (genBtn) genBtn.disabled = false;
-  manRenderCreds();
 }
 
 function manCopy(id) {
@@ -6941,18 +6827,20 @@ function manSetStatus(cls, html) {
 }
 
 async function manOpenSignup() {
+  if (manBusy) return;
   if (!_manualCreds) { toast(t('gen.man.genFirst'), 'err'); return; }
   const addBtn = document.getElementById('man-add-btn');
   if (addBtn) addBtn.disabled = true;
   manSetStatus('load', '<div class="spin"></div>' + esc(t('gen.man.opening')));
   let res;
   try {
+    manBusy = true;
     res = await api.openSignup(_manualCreds.username, _manualCreds.password);
   } catch (e) {
     manSetStatus('err', '<span class="material-icons-round">error_outline</span>' + esc(e.message || t('gen.man.failedOpen')));
     if (addBtn) addBtn.disabled = false;
     return;
-  }
+  } finally { manBusy = false; }
   if (!res) { if (addBtn) addBtn.disabled = false; return; }
   if (res.closed) {
     manSetStatus('', '<span style="color:var(--t3)">' + esc(t('gen.man.closed')) + '</span>');

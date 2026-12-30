@@ -29,7 +29,7 @@
 <div id="app-bg" aria-hidden="true"><div class="app-bg-photo" id="app-bg-photo"></div></div>
 <div id="titlebar">
   <div class="tb-brand">
-    <div class="tb-name">KNT Manager</div><b class="v-version">3.0</b>
+    <div class="tb-name">KNT Manager</div><b class="v-version">3.1</b>
     <span class="tb-version" id="tb-roblox-ver">-</span>
     <span class="tb-running" id="tb-running" data-i18n-title="nav.runningTitle" title="Roblox instances launched by KNT Manager and still running" style="display:none"></span>
   </div>
@@ -124,9 +124,7 @@
 <button class="nav-item tool-link" id="nav-exploits" onclick="goTo('exploits')">
       <span class="material-icons-round">bolt</span><span data-i18n="nav.exploits">Exploits</span>
     <small data-i18n="layout.toolHint.exploits"></small><span class="material-icons-round tool-arrow" aria-hidden="true">arrow_forward</span></button>
-<button class="nav-item tool-link" id="nav-credits" onclick="goTo('credits')">
-      <span class="material-icons-round">favorite</span><span data-i18n="nav.credits">Credits</span>
-    <small data-i18n="layout.toolHint.credits"></small><span class="material-icons-round tool-arrow" aria-hidden="true">arrow_forward</span></button></div></div>
+</div></div>
       <!-- dashboard page -->
       <div class="page" id="page-dashboard">
         <div class="ph">
@@ -143,8 +141,11 @@
             <button onclick="goTo('accounts');setAcctFilter('running')"></button>
             <div></div><div></div>
           </div>
+          <div id="dashboard-start">
+            <button class="btn btn-primary" onclick="goTo('accounts');setAcctFilter('all')" data-i18n="rework.openAccounts"></button>
+            <button class="btn btn-ghost" onclick="goTo('packages')" data-i18n="rework.openGroups"></button>
+          </div>
           <div id="v-monitor"></div>
-          <div class="dash-grid" id="dash-stats"></div>
           <div class="dash-cols">
             <div class="sc">
               <div class="sc-head" data-i18n="dash.alerts">Alerts</div>
@@ -168,7 +169,7 @@
         <div class="account-workspace">
           <section id="accounts-main" class="accounts-main">
             <div class="account-toolbar"><div class="search"><span class="material-icons-round" aria-hidden="true">search</span><input id="acct-search" data-i18n-ph="accounts.searchPh" data-i18n-aria="accounts.searchPh" oninput="onAcctSearch(this.value)"/></div><div class="account-filters"><button class="account-filter" data-account-filter="all" onclick="setAcctFilter('all')"><i class="material-icons-round" aria-hidden="true">people_alt</i><span data-i18n="accounts.all"></span><b>0</b></button><button class="account-filter" data-account-filter="running" onclick="setAcctFilter('running')"><i class="material-icons-round" aria-hidden="true">sports_esports</i><span data-i18n="ui.running"></span><b>0</b></button><button class="account-filter" data-account-filter="idle" onclick="setAcctFilter('idle')"><i class="material-icons-round" aria-hidden="true">pause_circle_outline</i><span data-i18n="ui.stopped"></span><b>0</b></button><button class="account-filter" data-account-filter="waiting" onclick="setAcctFilter('waiting')"><i class="material-icons-round" aria-hidden="true">schedule</i><span data-i18n="ui.queue"></span><b>0</b></button></div><button class="btn btn-primary" id="acct-add-btn" onclick="openLogin()"><span class="material-icons-round">add</span><span data-i18n="accounts.addAccount">Add account</span></button></div>
-            <div class="account-options"><div class="category-control"><span class="material-icons-round" aria-hidden="true">label</span><select id="account-category-filter" onchange="workspaceCategory(this.value)" data-i18n-aria="accounts.category" aria-label="Category"></select><button class="btn btn-ghost" id="launch-category" onclick="workspaceLaunchCategory()" hidden data-i18n="folders.launch">Launch category</button></div><div class="account-option-actions"><button class="vt layout-vt" id="layout-btn" onclick="openAutoLayout()" aria-pressed="false" title="Line up your running windows on this screen"><span class="material-icons-round" id="layout-icon">grid_view</span><span id="layout-label">Auto layout</span></button><div class="view-toggle">
+            <div class="account-options"><div class="category-control"><span class="material-icons-round" aria-hidden="true">label</span><select id="account-category-filter" onchange="workspaceCategory(this.value)" data-i18n-aria="accounts.category" aria-label="Category"></select><button class="btn btn-ghost" id="launch-category" onclick="workspaceLaunchCategory()" hidden data-i18n="folders.launch">Launch category</button></div><div class="account-option-actions"><label class="account-density"><input id="v-density" type="checkbox"><span data-i18n="v3.compact"></span></label><button class="vt layout-vt" id="layout-btn" onclick="openAutoLayout()" aria-pressed="false" title="Line up your running windows on this screen"><span class="material-icons-round" id="layout-icon">grid_view</span><span id="layout-label">Auto layout</span></button><div class="view-toggle">
               <button class="vt active" id="vt-grid" data-i18n-title="ui.gridView" data-i18n-aria="ui.gridView" onclick="setAcctView('grid')"><span class="material-icons-round">grid_view</span></button>
               <button class="vt" id="vt-list" data-i18n-title="ui.listView" data-i18n-aria="ui.listView" onclick="setAcctView('list')"><span class="material-icons-round">view_list</span></button>
             </div><details class="workspace-more"><summary data-i18n="layout.moreActions">More actions</summary><div class="workspace-more-panel"><div class="filter-wrap">
@@ -301,10 +302,13 @@
                 <div class="sr-desc" data-i18n="mixer.gfxDesc">Forces a fixed quality (1 = lowest, 21 = max). Applies to all instances on next launch.</div>
               </div>
               <div class="mix-row">
-                <label class="mix-auto"><span class="toggle sm"><input type="checkbox" id="mix-gfx-auto" onchange="mixGfxAutoToggle()"/><span class="toggle-trk"></span></span><span data-i18n="mixer.auto">Auto</span></label>
+                <label class="mix-auto"><span class="toggle sm"><input type="checkbox" id="mix-gfx-auto" onchange="mixToggle('gfx', this.checked)"/><span class="toggle-trk"></span></span><span data-i18n="mixer.auto">Auto</span></label>
                 <input type="range" class="fps-slider" id="mix-gfx" min="1" max="21" step="1" value="10"
-                       oninput="mixGfxInput(this.value)" onchange="mixGfxCommit()"/>
-                <span class="fps-val-label" id="mix-gfx-val">10</span>
+                       data-i18n-aria="mixer.gfx" oninput="mixSlide('gfx')" onchange="mixCommit('gfx')"/>
+                <label class="mix-exact">
+                  <input type="number" class="sr-input" id="mix-gfx-val" min="1" max="21" step="1" value="10" required
+                         data-i18n-aria="mixer.gfx" oninput="mixType('gfx')" onchange="mixCommit('gfx')" onkeydown="if(event.key==='Enter')this.blur()"/>
+                </label>
               </div>
             </div>
           </div>
@@ -317,10 +321,13 @@
                 <div class="sr-desc" data-i18n-html="mixer.fpsDesc">Writes to <code>GlobalBasicSettings_13.xml</code>, the method that still works after Roblox's Fast Flag allowlist. Applies on next launch.</div>
               </div>
               <div class="mix-row">
-                <label class="mix-auto"><span class="toggle sm"><input type="checkbox" id="mix-fps-unl" onchange="mixFpsUnlToggle()"/><span class="toggle-trk"></span></span><span data-i18n="mixer.unlimited">Unlimited</span></label>
-                <input type="range" class="fps-slider" id="mix-fps" min="10" max="9999" step="5" value="60"
-                       oninput="mixFpsInput(this.value)" onchange="mixFpsCommit()"/>
-                <span class="fps-val-label" id="mix-fps-val" style="min-width:40px">60</span>
+                <label class="mix-auto"><span class="toggle sm"><input type="checkbox" id="mix-fps-unl" onchange="mixToggle('fps', this.checked)"/><span class="toggle-trk"></span></span><span data-i18n="mixer.unlimited">Unlimited</span></label>
+                <input type="range" class="fps-slider" id="mix-fps" min="10" max="9998" step="1" value="60"
+                       data-i18n-aria="ui.fpsTitle" oninput="mixSlide('fps')" onchange="mixCommit('fps')"/>
+                <label class="mix-exact">
+                  <input type="number" class="sr-input" id="mix-fps-val" min="10" max="9998" step="1" value="60" required
+                         data-i18n-aria="ui.fpsTitle" oninput="mixType('fps')" onchange="mixCommit('fps')" onkeydown="if(event.key==='Enter')this.blur()"/>
+                </label>
               </div>
             </div>
           </div>
@@ -335,8 +342,11 @@
               <div class="mix-row">
                 <span class="material-icons-round" style="font-size:17px;color:var(--t3);flex-shrink:0">volume_up</span>
                 <input type="range" class="fps-slider" id="mix-vol" min="0" max="100" step="1" value="100"
-                       oninput="mixVolInput(this.value)" onchange="mixVolCommit()"/>
-                <span class="fps-val-label" id="mix-vol-val" style="min-width:40px">100%</span>
+                       data-i18n-aria="mixer.volume" oninput="mixSlide('vol')" onchange="mixCommit('vol')"/>
+                <label class="mix-exact">
+                  <input type="number" class="sr-input" id="mix-vol-val" min="0" max="100" step="1" value="100" required
+                         data-i18n-aria="mixer.volume" oninput="mixType('vol')" onchange="mixCommit('vol')" onkeydown="if(event.key==='Enter')this.blur()"/>%
+                </label>
               </div>
             </div>
           </div>
@@ -358,12 +368,27 @@
           <div class="ph-sub" data-i18n="gen.sub">Manual signup with Roblox</div>
         </div>
         <div class="sw">
+          <section class="sc gen-sec" id="name-options">
+            <div class="sc-head"><span class="material-icons-round">tune</span><strong data-i18n="gen.options"></strong></div>
+            <div class="name-grid" oninput="document.getElementById('name-preview').replaceChildren()">
+              <label><span data-i18n="gen.style"></span><select name="style"><option value="mix" data-i18n="gen.stylemix"></option><option value="invent" data-i18n="gen.styleinvent"></option><option value="short" data-i18n="gen.styleshort"></option><option value="pair" data-i18n="gen.stylepair"></option></select></label>
+              <label><span data-i18n="gen.language"></span><select name="language"><option value="mix" data-i18n="gen.languagemix"></option><option value="pt" data-i18n="gen.languagept"></option><option value="en" data-i18n="gen.languageen"></option></select></label>
+              <label><span data-i18n="gen.min"></span><input name="min" type="number" min="3" max="20" value="6"></label>
+              <label><span data-i18n="gen.max"></span><input name="max" type="number" min="3" max="20" value="16"></label>
+              <label><span data-i18n="gen.prefix"></span><input name="prefix" maxlength="17" type="text"></label>
+              <label><span data-i18n="gen.suffix"></span><input name="suffix" maxlength="17" type="text"></label>
+              <label class="name-check"><input name="digits" type="checkbox" checked><span data-i18n="gen.digits"></span></label>
+              <label class="name-check"><input name="underscore" type="checkbox"><span data-i18n="gen.underscore"></span></label>
+            </div>
+            <button class="btn btn-ghost" type="button" onclick="manSuggestions()" data-i18n="gen.suggest"></button>
+            <div id="name-preview" aria-live="polite"></div>
+          </section>
           <div class="sc gen-sec gen-manual">
             <div class="sc-head"><span class="material-icons-round">person_add</span><div><strong data-i18n="gen.man.head"></strong><small data-i18n="gen.man.free"></small></div></div>
             <div class="sr" style="flex-direction:column;align-items:flex-start;gap:10px">
               <div class="sr-left">
                 <details><summary data-i18n="gen.help"></summary>
-                <div class="sr-desc" data-i18n="gen.man.desc">Generates a username and password here, then opens the official Roblox signup page with them filled in automatically (plus a random birthday). You just solve the CAPTCHA and create the account — nothing else is automated.</div></details>
+                <div class="sr-desc" data-i18n="gen.man.desc"></div></details>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button class="btn btn-primary" id="man-gen-btn" onclick="manGen()" style="height:36px;padding:0 14px;font-size:12px">
@@ -510,6 +535,12 @@
           <button class="tab-btn" id="stab-about" onclick="settingsTab('about')" data-i18n="settings.tabAbout">About</button>
         </div>
         <div class="sw" id="stab-panel-general">
+          <div class="sc">
+            <div class="sr">
+              <label id="motion-label" for="v-motion" class="sr-label" data-i18n="v3.reduceMotion"></label>
+              <label class="toggle"><input type="checkbox" id="v-motion" aria-labelledby="motion-label"><span class="toggle-trk"></span></label>
+            </div>
+          </div>
           <!-- Language -->
           <div class="sc">
             <div class="sc-head" data-i18n="settings.language">Language</div>
@@ -822,31 +853,13 @@
           </div>
         </div>
         <!-- Themes tab panel -->
-        <div class="sw" id="stab-panel-themes" style="display:none"><section id="v-prefs" class="sc"></section>
+        <div class="sw" id="stab-panel-themes" style="display:none">
           <!-- Category tabs -->
           <div class="theme-cat-bar" id="theme-cat-bar">
                       <button class="theme-cat-btn active" data-cat="all" onclick="setThemeCat('all')" data-i18n="themes.all">All</button>
                       <button class="theme-cat-btn" data-cat="dark" onclick="setThemeCat('dark')" data-i18n="themes.dark">Dark</button>
                       <button class="theme-cat-btn" data-cat="light" onclick="setThemeCat('light')" data-i18n="themes.light">Light</button>
                       <button class="theme-cat-btn" data-cat="custom" onclick="setThemeCat('custom')" data-i18n="themes.myThemes">My Themes</button>
-                    </div>
-                    <!-- Texture customization -->
-                    <div class="sr" style="padding:8px 0;border:none">
-                      <div class="sr-left"><div class="sr-label" style="font-size:12px" data-i18n="themes.pattern">Background pattern</div><div class="sr-desc" style="font-size:11px" data-i18n="themes.patternDesc">Overrides the theme's default pattern</div></div>
-                      <select class="sr-input" id="texture-pattern" onchange="setThemePattern(this.value)" style="height:32px;max-width:190px"></select>
-                    </div>
-                    <div class="sr" style="padding:8px 0;border:none">
-                      <div class="sr-left"><div class="sr-label" style="font-size:12px" data-i18n="themes.size">Pattern size</div><div class="sr-desc" style="font-size:11px" id="texture-size-val">Auto</div></div>
-                      <input type="range" id="texture-size" min="0" max="300" step="4" value="0" oninput="setThemeTexSize(this.value)" style="width:150px;accent-color:var(--ac)">
-                    </div>
-                    <!-- Texture intensity control -->
-                    <div class="sr" style="padding:8px 0;border:none">
-                      <div class="sr-left"><div class="sr-label" style="font-size:12px" data-i18n="themes.texture">Texture</div><div class="sr-desc" style="font-size:11px" data-i18n="themes.textureDesc">Background pattern intensity</div></div>
-                      <div class="tex-seg" id="texture-seg">
-                        <button class="vt" data-tex="off" onclick="setThemeTexture('off')" data-i18n="themes.off">Off</button>
-                        <button class="vt active" data-tex="subtle" onclick="setThemeTexture('subtle')" data-i18n="themes.subtle">Subtle</button>
-                        <button class="vt" data-tex="medium" onclick="setThemeTexture('medium')" data-i18n="themes.medium">Medium</button>
-                      </div>
                     </div>
           <!-- Import / Export -->
           <div class="theme-ie-row">
@@ -888,14 +901,16 @@
               <button class="btn btn-ghost btn-sm" onclick="closeCustomThemePanel()"><span data-i18n="common.cancel">Cancel</span></button>
             </div>
           </div>
+          <!-- Theme cards grid (rendered by JS) -->
+          <div class="themes-grid" id="themes-grid-inner"></div>
           <!-- App background image -->
           <div class="theme-extras" id="app-bg-panel">
             <div class="theme-extras-title" data-i18n="themes.background">Background image</div>
             <div class="sr" style="border:none;margin:0;padding:0 0 10px 0">
               <div class="sr-left"><div class="sr-label" data-i18n="themes.background">Background image</div><div class="sr-desc" data-i18n="themes.backgroundDesc">Use a custom image behind the app. The photo auto-fits the window.</div></div>
               <div style="display:flex;gap:8px;align-items:center">
-                <button class="btn btn-ghost btn-sm" id="btn-bg-pick" onclick="pickAppBackground()"><span class="material-icons-round">image</span><span data-i18n="themes.bgChoose">Choose image</span></button>
-                <button class="btn btn-ghost btn-sm" id="btn-bg-clear" onclick="clearAppBackground()"><span class="material-icons-round">hide_image</span><span data-i18n="themes.bgRemove">Remove</span></button>
+                <button class="btn btn-ghost btn-sm" id="btn-bg-pick" onclick="updateAppBackground('pick')"><span class="material-icons-round">image</span><span data-i18n="themes.bgChoose">Choose image</span></button>
+                <button class="btn btn-ghost btn-sm" id="btn-bg-clear" onclick="updateAppBackground('clear')"><span class="material-icons-round">hide_image</span><span data-i18n="themes.bgRemove">Remove</span></button>
               </div>
             </div>
             <div class="theme-radius-row">
@@ -929,8 +944,6 @@
               <label class="toggle"><input type="checkbox" id="set-autotheme" onchange="toggleAutoTheme()"><span class="toggle-trk"></span></label>
             </div>
           </div>
-          <!-- Theme cards grid (rendered by JS) -->
-          <div class="themes-grid" id="themes-grid-inner"></div>
                   </div>
                   <!-- About tab panel -->
                   <div class="sw" id="stab-panel-about" style="display:none">
@@ -973,39 +986,6 @@
         <div id="v-filters"></div>
         <div id="hist-list" class="logs-text" tabindex="0">
           <div class="logs-empty"><span class="material-icons-round">history</span><span data-i18n="hist.empty">No status changes yet.</span></div>
-        </div>
-      </div>
-      <div class="page" id="page-credits">
-        <div class="ph">
-          <div class="ph-title" data-i18n="credits.title">Credits</div>
-          <div class="ph-sub" data-i18n="credits.sub">The people behind KNT Manager.</div>
-        </div>
-        <div class="sw">
-          <div class="credits-list">
-            <div class="credits-note">
-              <span class="material-icons-round">fork_right</span>
-              <div>
-                <div class="credits-note-title" data-i18n="credits.forkTitle">Fork of MultiRoblox</div>
-                <div class="credits-note-sub" data-i18n="credits.forkSub">KNT Manager is a fork of the original MultiRoblox project, built and maintained by the developers below.</div>
-              </div>
-            </div>
-            <div class="credit-card">
-              <div class="credit-av" id="credit-av-pookiepepelss" data-discord-id="1411269394683658270">P</div>
-              <div class="credit-info">
-                <div class="credit-role" data-i18n="credits.lead">Lead Developer</div>
-                <div class="credit-name">pookiepepelss</div>
-              </div>
-              <div class="credit-discord"><span class="material-icons-round">alternate_email</span>pookiepepelss</div>
-            </div>
-            <div class="credit-card">
-              <div class="credit-av" id="credit-av-xern" data-discord-id="1376700787878531167">X</div>
-              <div class="credit-info">
-                <div class="credit-role" data-i18n="credits.co">Co-Developer</div>
-                <div class="credit-name">xern</div>
-              </div>
-              <div class="credit-discord"><span class="material-icons-round">alternate_email</span>xernmc</div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -1056,7 +1036,7 @@
 <!-- encryption unlock / setup modal -->
 <div class="overlay enc-overlay" id="m-enc" data-backdrop-close="false">
   <div class="modal enc-card" onclick="event.stopPropagation()">
-    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.0</b></div>
+    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.1</b></div>
     <div class="enc-title" id="enc-title" data-i18n="enc.title">Enter your encryption key</div>
     <div class="enc-sub" id="enc-desc" data-i18n="enc.desc">Enter the key you set to unlock your saved accounts.</div>
     <div class="enc-field">
@@ -1080,7 +1060,7 @@
     <div class="modal-title" data-i18n="login.title">Add Account</div>
     <div class="modal-sub" style="margin-bottom:14px" data-i18n="login.subtitle">Cookies are encrypted and stay on this PC.</div>
     <!-- method tabs -->
-    <div id="login-tabs" class="tex-seg login-tabs">
+    <div id="login-tabs" class="login-tabs">
       <button class="vt" data-login-tab="browser" onclick="loginTab('browser')" data-i18n="login.browser">Sign in with Roblox</button>
       <button class="vt active" data-login-tab="password" onclick="loginTab('password')" data-i18n="login.tabPassword">Password</button>
     </div>
@@ -1191,24 +1171,21 @@
 <div class="overlay" id="m-edit" data-backdrop-close="false">
   <div class="modal" onclick="event.stopPropagation()">
     <button class="modal-x" onclick="closeModal('m-edit')" data-i18n-aria="common.close" aria-label="Close">&times;</button>
-    <div class="modal-title" id="edit-title" data-i18n="edit.title">Edit account</div>
-    <div class="modal-sub" style="margin-bottom:14px" data-i18n="edit.sub">Change what shows up on the account card.</div>
-    <div class="edit-head">
+    <header class="edit-head">
       <div class="edit-av" id="edit-av"></div>
       <div>
-        <div class="edit-head-name" id="edit-head-name"></div>
-        <div class="edit-head-meta" id="edit-head-meta"></div>
+        <div class="modal-title" id="edit-title" data-i18n="edit.title">Edit account</div>
+        <strong id="edit-head-name"></strong>
+        <span class="edit-head-meta" id="edit-head-meta"></span>
       </div>
-    </div>
-    <div class="edit-cols">
-      <div class="edit-col">
+      <button class="btn btn-ghost" id="edit-refresh-btn"  onclick="refreshEditFromRoblox()">
+            <span class="material-icons-round" style="font-size:15px">refresh</span><span data-i18n="edit.refresh">Refresh from Roblox</span>
+          </button>
+    </header>
+    <div class="edit-fields">
         <div class="field">
           <label for="in-nickname" data-i18n="edit.alias">Alias</label>
           <input type="text" id="in-nickname" data-i18n-ph="edit.aliasPh" placeholder="e.g. MainAlt or FarmBot"/>
-        </div>
-        <div class="field">
-          <label for="in-description" data-i18n="edit.description">Description</label>
-          <textarea id="in-description" data-i18n-ph="edit.descriptionPh" placeholder="Personal note..."></textarea>
         </div>
         <div class="field">
           <label for="in-category" data-i18n="edit.category">Category</label>
@@ -1226,11 +1203,13 @@
               <div class="cat-options" id="in-category-options"></div>
             </div>
           </div>
-          <div class="field-hint" data-i18n="edit.categoryHint">Organize accounts into groups. Create and manage categories with the Categories button in the Accounts toolbar.</div>
         </div>
-      </div>
-      <div class="edit-col">
-        <div class="field">
+        <div class="field edit-note">
+          <label for="in-description" data-i18n="edit.description">Description</label>
+          <textarea id="in-description" data-i18n-ph="edit.descriptionPh" placeholder="Personal note..."></textarea>
+          <output id="description-count" for="in-description"></output>
+        </div>
+        <div class="field edit-destination">
           <label for="in-target" data-i18n="edit.target">Game ID, Invite Link, or Private Server Link</label>
           <input type="text" id="in-target" data-i18n-ph="edit.targetPh" placeholder="e.g. 6872265039 or https://www.roblox.com/share?..."/>
         </div>
@@ -1243,12 +1222,6 @@
           <div class="field-hint" data-i18n="edit.passwordHint">Optional. Stored encrypted on your PC only.</div>
         </div>
         <div class="field">
-          <button class="btn btn-ghost" id="edit-refresh-btn" style="width:100%;justify-content:center" onclick="refreshEditFromRoblox()">
-            <span class="material-icons-round" style="font-size:15px">refresh</span><span data-i18n="edit.refresh">Refresh from Roblox</span>
-          </button>
-          <div class="field-hint" data-i18n="edit.refreshHint">Re-fetches the username and user ID from the saved cookie.</div>
-        </div>
-        <div class="field">
           <label for="in-follow" data-i18n="edit.follow">Follow user</label>
           <div style="display:flex;gap:8px;align-items:stretch">
             <input type="text" id="in-follow" data-i18n-ph="edit.followPh" placeholder="username" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter'){event.preventDefault();followUserLookup();}"/>
@@ -1258,7 +1231,6 @@
           </div>
           <div class="field-hint" id="follow-status" data-i18n="edit.followHint">Finds the server they're in and fills the target above.</div>
         </div>
-      </div>
     </div>
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal('m-edit')" data-i18n="common.cancel">Cancel</button>

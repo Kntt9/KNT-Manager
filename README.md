@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-3.0.0-6366f1?style=flat-square" alt="Version 3.0.0"/>
+  <img src="https://img.shields.io/badge/version-3.1.0-6366f1?style=flat-square" alt="Version 3.1.0"/>
   <img src="https://img.shields.io/badge/platform-Windows-2dd4bf?style=flat-square" alt="Windows"/>
   <img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square" alt="MIT License"/>
   <img src="https://img.shields.io/badge/stack-Tauri%202%20%E2%80%A2%20Rust%20%E2%80%A2%20Vanilla%20JS-f97316?style=flat-square" alt="Stack"/>
