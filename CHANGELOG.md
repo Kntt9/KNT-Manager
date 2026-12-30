@@ -1,5 +1,14 @@
 # KNT Manager
 
+## Em desenvolvimento
+
+- O relógio fica ao lado do status do cartão e mostra horas, minutos e segundos, como no painel.
+- O botão Sincronizar pede uma nova verificação das contas bloqueadas. A interface também solicita verificações periódicas e respeita a pausa de autenticação do aplicativo.
+- Os alertas do painel distinguem contas bloqueadas de sessões expiradas.
+- Arrastar o mouse de dentro da janela Definir jogo e soltá-lo fora mantém a janela aberta.
+- O monitor acompanha contas ocultas pelos filtros e evita redesenhar o painel quando a contagem permanece igual.
+- A inicialização aguarda os módulos de grupos e do painel antes de começar a monitorar sessões.
+
 ## 3.1.0
 
 - Painel simplificado, com atalhos quando não há sessões e uma tabela de consumo por conta durante o uso.

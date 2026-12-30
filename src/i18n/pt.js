@@ -198,6 +198,7 @@ window.I18N.pt = {
   'dash.trash': 'Na lixeira',
   'dash.alerts': 'Alertas',
   'dash.noAlerts': 'Tudo certo — sem alertas.',
+  'dash.blockedAccounts': '{n} conta{s} bloqueada{s}',
   'dash.expiredCookies': '{n} cookie{s} expirado{s}',
   'dash.accountsInTrash': '{n} conta{s} na lixeira',
   'dash.cats': 'Contas por categoria',
@@ -217,7 +218,7 @@ window.I18N.pt = {
   'dash.addAccount': 'Adicionar conta',
   'dash.newGroup': 'Novo grupo',
   'dash.syncBtn': 'Sincronizar',
-  'dash.syncBtnTitle': 'Sincronizar instâncias em execução com a realidade',
+  'dash.syncBtnTitle': 'Sincronizar instâncias e verificar contas bloqueadas',
 
   // ── ações comuns ──
   'common.cancel': 'Cancelar',
@@ -430,6 +431,7 @@ window.I18N.pt = {
   'accounts.privateServer': 'Servidor privado',
   'edit.target': 'ID do jogo, link de convite ou link de servidor privado',
   'edit.targetPh': 'ex.: 6872265039 ou https://www.roblox.com/share?...',
+  'edit.refreshFailed': 'Não foi possível verificar a conta.',
   'edit.refresh': 'Atualizar pelo Roblox',
   'edit.refreshHint': 'Busca novamente o nome de usuário e o ID a partir do cookie salvo.',
   'edit.follow': 'Seguir usuário',

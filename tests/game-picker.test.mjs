@@ -53,7 +53,7 @@ test('late search responses cannot overwrite newer picker results',async()=>{
     return elements.get(id);
   };
   let oldResolve;
-  const h=harness({document:{getElementById:get,querySelectorAll:()=>[]},t:key=>key,esc:String,allCharts:{},_favGames:new Set(),_gameKey:g=>g.placeId,
+  const h=harness({clearTimeout,document:{getElementById:get,querySelectorAll:()=>[]},t:key=>key,esc:String,allCharts:{},_favGames:new Set(),_gameKey:g=>g.placeId,
     searchRobloxGamesUncached:q=>q==='old' ? new Promise(r=>oldResolve=r) : Promise.resolve([{placeId:222,name:'New result'}])});
   vm.runInContext('_gamePicker={sequence:0,games:[],target:"",favorites:false}',h);
   get('game-picker-search').value='old';const old=h.loadGamePicker();await Promise.resolve();
@@ -66,7 +66,7 @@ test('late search responses cannot overwrite newer picker results',async()=>{
 for (const saved of [true,false]) test(`group picker ${saved ? 'saves only the group destination' : 'stays open for retry after a rejected save'}`,async()=>{
   const elements=new Map(),writes=[],closed=[];
   const get=id=>{
-    if(!elements.has(id))elements.set(id,{textContent:'',disabled:false,querySelectorAll:()=>[]});
+    if(!elements.has(id))elements.set(id,{textContent:'',disabled:false,dataset:{},querySelectorAll:()=>[]});
     return elements.get(id);
   };
   const h=harness({document:{getElementById:get,querySelectorAll:()=>[]},clearTimeout(){},t:key=>key,toast(){},
@@ -86,7 +86,7 @@ test('clearing a saved single-account game allows removal and clears the cached 
   const account = {id:'one', gameTarget:'123'};
   const cache = {one:'Old game'};
   const elements = {};
-  const get = id => elements[id] ??= {querySelectorAll:()=>[]};
+  const get = id => elements[id] ??= {dataset:{},querySelectorAll:()=>[]};
   const writes = [];
   const h = harness({
     accounts:[account], _gameNameCache:cache,
@@ -105,4 +105,28 @@ test('clearing a saved single-account game allows removal and clears the cached 
   vm.runInContext('_gamePicker.canRemove=false',h);
   h.updateGamePickerSelection();
   assert.equal(get('game-picker-apply').disabled,true);
+});
+
+test('picker closes only on a complete primary press on the backdrop', () => {
+  const listeners = {}, closed = [];
+  const overlay = {dataset:{}, addEventListener(type,fn){listeners[type]=fn;}};
+  const document = {
+    getElementById:id=>id==='m-game-picker'?null:{},
+    createElement:()=>overlay, body:{append(){}}
+  };
+  const h = harness({document,closeModal:id=>closed.push(id)});
+  h.installGamePicker();
+  const outside = {target:overlay,button:0,pointerId:1};
+  const inside = {...outside,target:{}};
+  listeners.pointerdown(inside);
+  listeners.pointerup(outside);
+  listeners.pointerdown(outside);
+  listeners.pointerup(inside);
+  listeners.pointerdown(outside);
+  listeners.pointercancel();
+  listeners.pointerup(outside);
+  assert.deepEqual(closed,[]);
+  listeners.pointerdown(outside);
+  listeners.pointerup(outside);
+  assert.deepEqual(closed,['m-game-picker']);
 });

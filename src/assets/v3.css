@@ -28,10 +28,28 @@
 .v-art small span{font-size:13px}
 #grid .card:has(.v-art)>.card-av{grid-column:1;grid-row:2;position:relative;margin:-22px 0 0;width:50px;height:50px;border-radius:50%;z-index:2;border:2px solid var(--s1)}
 #grid .card:has(.v-art)>.card-id{grid-column:2;grid-row:2;min-height:44px}
-#grid .card:has(.v-art)>.card-state{grid-column:1/-1;grid-row:4;align-self:end;justify-self:end;margin:0;background:color-mix(in srgb,currentColor 10%,transparent);padding:1px 9px;border-radius:30px;font-size:11px}
-#grid .card:has(.v-art)>.card-game{grid-column:1/-1;grid-row:4;align-self:end;margin:0;justify-self:start;width:calc(100% - 85px);padding:4px 0;max-width:100%;background:none;border:none;font-size:12px;font-weight:650;line-height:16px;height:26px}
+#grid .card-details{
+  grid-column:1/-1;grid-row:4;align-self:end;min-width:0;
+  display:flex;flex-direction:column-reverse;gap:7px;
+}
+#grid .card-session{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  min-width:0;flex-wrap:wrap;
+}
+#grid .card-session .card-state{
+  margin:0;padding:1px 9px;font-size:11px;border-radius:30px;
+  background:color-mix(in srgb,currentColor 10%,transparent);
+}
+#grid .card-session .card-up{
+  color:var(--t2);background:none;border:0;margin:0;padding:0;
+  font-size:11px;line-height:20px;font-variant-numeric:tabular-nums;
+}
+#grid .card-details .card-game{
+  align-self:stretch;margin:0;padding:0;height:auto;background:none;border:0;
+  font-size:12px;font-weight:650;line-height:17px;
+}
+#grid .card-details .card-game:not(.visible){display:none}
 #grid .card:has(.v-art)>.card-row{grid-column:1/-1;grid-row:5;align-self:end;margin:0;padding-top:10px;border-top:1px solid var(--bd);justify-content:space-between}
-#grid .card:has(.v-art) .card-up{margin:3px 0}
 #grid .card:has(.v-art)>:is(.drag-handle,.card-dot,.card-check){z-index:3}
 #grid .card:has(.v-art) .card-row .btn-launch{flex:1;max-width:104px}
 #grid .card:has(.v-art) .card-row>.btn{min-width:28px}
@@ -93,9 +111,7 @@ body:has(#m-v-stream.open)>:not(#m-v-stream){visibility:hidden!important}
 
 #v-space aside{padding:12px}
 #v-space aside #v-pool{min-height:0;flex:1 1 auto;overflow:auto;align-content:start}
-#grid .card:has(.v-art) .card-up{margin:4px 0 0}
 #grid .card:has(.v-art) .card-av img{border-radius:50%}
-#grid .card:has(.v-art)>.card-state{max-width:84px;overflow-wrap:anywhere}
 #grid .card:has(.v-art) .card-row>.btn-launch:after{content:attr(aria-label);font-size:11px;font-weight:750}
 #grid .card:has(.v-art) .card-row{gap:4px}
 #grid .card:has(.v-art) .card-row>.btn{min-width:26px;flex-basis:28px}

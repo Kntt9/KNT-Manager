@@ -11,7 +11,7 @@ function harness(validateCookie, list = [{ id: 'a', cookie: 'session-a' }]) {
   const context = vm.createContext({
     api: { validateCookie }, accounts: list,
     document: { querySelector: () => null },
-    renderDashboard() {}, render() {}, pushStatusHistory() {}, logEntry() {}, setInterval() {},
+    requestAnimationFrame() { return 1; }, renderDashboard() {}, render() {}, pushStatusHistory() {}, logEntry() {}, setInterval() {},
     Date: { now: () => now },
   });
   vm.runInContext(block + '\n globalThis.health = { checkCookieHealth, recheckAllCookies, _flagCookieMaybeDead, status: _cookieStatus };', context);
@@ -38,18 +38,29 @@ test('a 403 that carries a Roblox challenge header does not prove a ban', async 
   assert.equal(health.status.a, 'unknown');
 });
 
-test('a blocked account is not rechecked every minute until the session is replaced', async () => {
+test('blocked accounts recover after five minutes without replacing the session', async () => {
   let calls = 0;
-  const h = harness(async () => { calls++; return { ok: false, status: 403, challenged: false }; });
+  const h = harness(async () => ++calls === 1 ? {status:403} : {ok:true});
   await h.health.checkCookieHealth(h.list);
-  assert.equal(h.health.status.a, 'blocked');
-  h.advance(600_000);
+  h.advance(299_999);
   await h.health.recheckAllCookies(false);
-  await h.health.recheckAllCookies(true);
   assert.equal(calls, 1);
-  h.list[0].cookie = 'replacement';
+  h.advance(1);
   await h.health.recheckAllCookies(false);
-  assert.equal(calls, 2);
+  assert.equal(h.health.status.a, 'ok');
+});
+
+test('sync rechecks only blocked accounts and preserves a lock on inconclusive replies', async () => {
+  const replies = [{status:403}, {status:429}, {ok:true}];
+  let checked = 0;
+  const h = harness(async () => replies[checked++]);
+  await h.health.checkCookieHealth(h.list);
+  h.list.push({id:'b',cookie:'other'});
+  await h.health.recheckAllCookies(true,true);
+  assert.equal(h.health.status.a, 'blocked');
+  await h.health.recheckAllCookies(true,true);
+  assert.equal(h.health.status.a, 'ok');
+  assert.equal(checked, 3);
 });
 
 test('a confirmed 401 is not retried every minute, including forced refresh', async () => {

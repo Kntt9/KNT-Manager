@@ -125,9 +125,9 @@ function workspaceSyncAccounts() {
     selectAll.checked = visible.length > 0 && selected === visible.length;
     selectAll.indeterminate = selected > 0 && selected < visible.length;
   }
-  if(!_workspaceRendering && page.classList.contains('active') && _acctView==='list' && ['running','idle','waiting'].includes(_acctFilter)) {
+  if(!_workspaceRendering && page.classList.contains('active') && ['running','idle','waiting','valid-first','invalid-first'].includes(_acctFilter)) {
     const expected=visibleAccounts().map(account=>String(account.id));
-    const shown=[...document.querySelectorAll('#grid .account-table-row')].map(row=>row.dataset.id);
+    const shown=[...document.querySelectorAll('#grid .card[data-id]')].map(row=>row.dataset.id);
     if(expected.length!==shown.length || expected.some((id,index)=>id!==shown[index])) render();
   }
 }

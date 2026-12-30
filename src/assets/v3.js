@@ -289,8 +289,7 @@
     if(!watching())return;
     const clocks=el('v-sessions').querySelectorAll('time[data-start]');
     clocks.forEach(clock=>{
-      const s=Math.max(0,Math.floor((Date.now()-Number(clock.dataset.start))/1000));
-      clock.textContent=[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
+      clock.textContent = fmtUptime(Number(clock.dataset.start));
     });
     if(clocks.length)clockTimer=setTimeout(updateClocks,1000);
   }

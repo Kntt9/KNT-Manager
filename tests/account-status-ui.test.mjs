@@ -71,3 +71,78 @@ test('an idle card is never turned on by the absence of a watched entry',()=>{
  assert.deepEqual({...h.transition(misses,'a',false,false)},{goLive:false,goIdle:false});
  assert.equal(misses.has('a'),false);
 });
+
+test('card and dashboard clocks use elapsed time with unbounded hours', () => {
+  const now = 200_000_000;
+  const h = vm.createContext({Date:{now:()=>now}});
+  vm.runInContext(source.slice(source.indexOf('function fmtUptime('), source.indexOf('function ensureCardUp(')),h);
+  assert.equal(h.fmtUptime(now + 1000),'00:00:00');
+  assert.equal(h.fmtUptime(now - 59000),'00:00:59');
+  assert.equal(h.fmtUptime(now - 90061000),'25:01:01');
+});
+
+test('poll reconciles hidden accounts and corrects optimistic start times without rebuilding stable cards', async () => {
+  let watched = [{id:'a',startedAt:100},{id:'b',startedAt:200}];
+  let renders = 0;
+  const h = vm.createContext({
+    accounts:[{id:'a'},{id:'b'}], _launchedIds:new Set(['a']), _launchedAt:{a:111},
+    _homeIds:new Set(), _liveMissPolls:new Map(),
+    api:{getWatchedIds:async()=>watched, getHomeIds:async()=>[]},
+    render(){renders++}, refreshPkgAvatarStatus(){}, updateCloseHomeBtn(){},
+    logEntry(){}, _acctLabel:id=>id, layoutCheckEmpty(){}, relayoutSoon(){}, renderDashboard(){}
+  });
+  vm.runInContext(source.slice(source.indexOf('function liveTransition('), source.indexOf('function pollStatus()')), h);
+  await h.pollWatchedIds();
+  assert.equal(h._launchedAt.a,100);
+  assert.equal(h._launchedAt.b,200);
+  assert.ok(h._launchedIds.has('b'));
+  await h.pollWatchedIds();
+  assert.equal(renders,1);
+  watched = ['a'];
+  await h.pollWatchedIds();
+  assert.ok(h._launchedIds.has('b'));
+  await h.pollWatchedIds();
+  assert.equal(h._launchedAt.b,undefined);
+  assert.equal(h._launchedAt.a,100);
+});
+
+test('startup waits for the group and dashboard scripts before initializing', () => {
+  let calls = 0;
+  const document = {readyState:'loading', addEventListener(type,callback,options) {
+    assert.equal(type,'DOMContentLoaded');
+    assert.ok(options.once);
+    this.ready = callback;
+  }};
+  const boot = source.slice(source.indexOf('// Group rendering uses Hub'),source.indexOf('// ── Theme engine'));
+  vm.runInNewContext(boot,{document,init(){calls++;}});
+  assert.equal(calls,0);
+  document.ready();
+  assert.equal(calls,1);
+});
+
+test('dashboard distinguishes blocked accounts from expired sessions', () => {
+  const h = vm.createContext({
+    accounts:[{id:'a'},{id:'b'},{id:'c',_cookieInvalid:true}],
+    _cookieStatus:{a:'blocked',b:'dead'}
+  });
+  vm.runInContext(source.slice(source.indexOf('function dashboardAccountIssues('),source.indexOf('function _dashRow(')),h);
+  assert.deepEqual({...h.dashboardAccountIssues()},{blocked:1,expired:2});
+  h._cookieStatus.a='ok';
+  assert.equal(h.dashboardAccountIssues().blocked,0);
+});
+
+test('repeated instance counts skip UI updates and transient failures preserve the count', async () => {
+  const counts = [];
+  const h = vm.createContext({
+    _lastCountPushAt:0, _mixRunning:2, api:{getRunningCount:async()=>2},
+    setRunningBadges:n=>counts.push(n)
+  });
+  vm.runInContext(source.slice(source.indexOf('async function pollRunningCount('),source.indexOf('// A card only stops')),h);
+  await h.pollRunningCount();
+  h.api.getRunningCount=async()=>{throw Error('offline');};
+  await h.pollRunningCount();
+  assert.equal(h._mixRunning,2);
+  h.api.getRunningCount=async()=>1;
+  await h.pollRunningCount();
+  assert.deepEqual(counts,[1]);
+});

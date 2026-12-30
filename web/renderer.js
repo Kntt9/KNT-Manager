@@ -52,6 +52,7 @@ function setLanguage(lang, persist) {
   if (!LANG_META[lang]) lang = 'en';
   _lang = lang;
   applyI18n();
+  setRunningBadges(_mixRunning);
   if (typeof paintLayoutBtn === 'function') paintLayoutBtn();
   const lbl = document.getElementById('lang-label');
   if (lbl) lbl.textContent = LANG_META[_lang].label;
@@ -535,7 +536,12 @@ async function continueInit() {
   });
 
   // main pushes the count off the watch tick; the local poll backs off below
-  api.onRobloxCount(n => { _lastCountPushAt = Date.now(); _mixRunning = n; setRunningBadges(n); });
+  api.onRobloxCount(n => {
+    _lastCountPushAt = Date.now();
+    if (n === _mixRunning) return;
+    _mixRunning = n;
+    setRunningBadges(n);
+  });
 
   // Fires the moment the process actually exists (see native.rs do_launch),
   // instead of waiting on the whole launch call -- CSRF fetch, auth ticket,
@@ -632,7 +638,12 @@ async function continueInit() {
     }
   });
 }
-init();
+// Group rendering uses Hub, which loads after this script.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init, {once:true});
+} else {
+  init();
+}
 
 // ── Theme engine ──────────────────────────────────────────────────────────
 var THEMES = ['dark','light','midnight','aurora','sunset','crimson','ocean','grape','forest','amber','rose','graphite'];
@@ -2347,29 +2358,24 @@ function goTo(p) {
   refreshAllSliderFills();
 }
 
-// Human-friendly uptime for the account card: "há 5min", "há 2h 34min",
-// "há 1d 3h" — always counting from the moment the instance started.
+// Shared elapsed time for the dashboard and cards.
 function fmtUptime(startTs) {
   if (!startTs) return '';
-  const s = Math.max(0, Math.floor((Date.now() - startTs) / 1000));
-  if (s < 60) return t('accounts.upNow');
-  const m = Math.floor(s / 60);
-  if (m < 60) return t('accounts.upMin', { m });
-  const h = Math.floor(m / 60), rm = m % 60;
-  if (h < 24) return t('accounts.upHour', { h, m: rm });
-  const d = Math.floor(h / 24), rh = h % 24;
-  return t('accounts.upDay', { d, h: rh });
+  const seconds = Math.max(0, Math.floor((Date.now() - startTs) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return [hours, minutes, seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
 }
 
-// Creates/updates the uptime badge on a rendered card, without re-rendering.
 function ensureCardUp(card, id) {
-  if (!card || !_launchedAt[id]) return;
-  let up = card.querySelector('.card-up');
+  const session = card?.querySelector('.card-session');
+  if (!session || !_launchedAt[id]) return;
+  let up = session.querySelector('.card-up');
   if (!up) {
-    up = document.createElement('div');
+    up = document.createElement('time');
     up.className = 'card-up';
-    const idBox = card.querySelector('.card-id');
-    if (idBox) idBox.appendChild(up);
+    up.title = t('v3.session');
+    session.appendChild(up);
   }
   up.textContent = fmtUptime(_launchedAt[id]);
 }
@@ -2389,6 +2395,7 @@ function reorderCardsByStatus() {
 }
 
 function markLaunched(id) {
+  _liveMissPolls.delete(id);
   _launchedIds.add(id);
   _sessionLaunched.add(id);
   _homeIds.delete(id);
@@ -2729,8 +2736,8 @@ function refreshAccountStatuses() {
     const account = byId.get(parent?.dataset.accountId || parent?.dataset.id);
     if (!account) return;
     const state = accountUiState(account);
-    pill.dataset.state = state.state;
-    pill.textContent = state.label;
+    if (pill.dataset.state !== state.state) pill.dataset.state = state.state;
+    if (pill.textContent !== state.label) pill.textContent = state.label;
   });
   const summary = document.getElementById('acct-sub');
   if (summary) summary.textContent = t('ui.accountSummary',{total:accounts.length,running:accounts.filter(account => _launchedIds.has(account.id)).length});
@@ -2762,6 +2769,7 @@ function openKeySettings() {
 
 
 function cardHtml(a, i) {
+  const state = accountUiState(a);
   const description = a.description?.trim();
   const note = description ? `<button type="button" class="account-note" aria-expanded="false"
     title="${esc(t('rework.showNote'))}" onclick="this.setAttribute('aria-expanded', this.getAttribute('aria-expanded') !== 'true')">${esc(description)}</button>` : '';
@@ -2777,13 +2785,17 @@ function cardHtml(a, i) {
           <span class="card-expired" title="${esc(t('accounts.expiredTip'))}"><span class="material-icons-round">error_outline</span>${esc(t('accounts.expired'))}</span>
         </div>
         <div class="card-uid">${a.userId ? 'ID ' + a.userId : esc(t('accounts.noId'))}</div>
-        ${_launchedIds.has(a.id) && _launchedAt[a.id] ? `<div class="card-up">${esc(fmtUptime(_launchedAt[a.id]))}</div>` : ''}
         ${_homeIds.has(a.id) ? `<div class="card-home-badge">${esc(t('accounts.home'))}</div>` : ''}
         ${_catTagHtml(a)}
       </div>
       ${note}
-      <span class="card-state" data-state="${accountUiState(a).state}">${esc(accountUiState(a).label)}</span>
-      <div class="card-game ${a.gameTarget ? 'visible' : ''}" id="gt-${a.id}" title="${esc(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget))}">${a.gameTarget ? esc(truncate(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget), 36)) : esc(t('accounts.noTarget') === 'accounts.noTarget' ? '—' : t('accounts.noTarget'))}</div>
+      <div class="card-details">
+        <div class="card-session">
+          <span class="card-state" data-state="${state.state}">${esc(state.label)}</span>
+          ${state.state === 'running' && _launchedAt[a.id] ? '<time class="card-up" title="' + esc(t('v3.session')) + '">' + fmtUptime(_launchedAt[a.id]) + '</time>' : ''}
+        </div>
+        <div class="card-game ${a.gameTarget ? 'visible' : ''}" id="gt-${a.id}" title="${esc(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget))}">${a.gameTarget ? esc(truncate(_gameNameCache[a.id] || extractTargetLabel(a.gameTarget), 36)) : esc(t('accounts.noTarget') === 'accounts.noTarget' ? '—' : t('accounts.noTarget'))}</div>
+      </div>
       <div class="card-row">
         <button class="btn btn-edit btn-game-target" onclick="openGamePicker(['${a.id}'])" title="${esc(t('batch.setGame'))}" aria-label="${esc(t('batch.setGame'))}"><span class="material-icons-round">videogame_asset</span></button>
         <button class="btn btn-launch" onclick="openLaunch('${a.id}')" title="${esc(t('launch.start'))}" aria-label="${esc(t('launch.start'))}">
@@ -3069,10 +3081,14 @@ function _acctLabel(id) {
 // categories, launch tracking, cookie checks) or from backend calls already
 // being polled -- nothing is invented. Each card/row navigates to the exact
 // screen that shows that information.
-function _dashExpired() {
-  let n = 0;
-  for (const a of accounts) if (_cookieStatus[a.id] === 'dead' || _cookieStatus[a.id] === 'blocked' || a._cookieInvalid) n++;
-  return n;
+function dashboardAccountIssues() {
+  let expired = 0;
+  let blocked = 0;
+  for (const account of accounts) {
+    if (_cookieStatus[account.id] === 'blocked') blocked++;
+    else if (_cookieStatus[account.id] === 'dead' || account._cookieInvalid) expired++;
+  }
+  return { expired, blocked };
 }
 function _dashRow(iconCls, icon, name, val, nav) {
   return `<button class="dash-row ${iconCls}" onclick="${nav}"><span class="material-icons-round">${icon}</span>` +
@@ -3089,8 +3105,10 @@ function renderDashboard() {
   if (sub) sub.textContent = t('rework.overview');
   const alertsEl = document.getElementById('dash-alerts');
   if (alertsEl) {
-    const expired = _dashExpired(), trash = trashedAccounts.length;
+    const { expired, blocked } = dashboardAccountIssues();
+    const trash = trashedAccounts.length;
     const rows = [];
+    if (blocked) rows.push(_dashRow('red', 'block', t('dash.blockedAccounts', { n: blocked, s: blocked !== 1 ? 's' : '' }), blocked, "goTo('accounts');setAcctFilter('invalid-first')"));
     if (expired) rows.push(_dashRow('red', 'error_outline', t('dash.expiredCookies', { n: expired, s: expired !== 1 ? 's' : '' }), expired, "goTo('accounts');setAcctFilter('invalid-first')"));
     if (trash) rows.push(_dashRow('amber', 'delete', t('dash.accountsInTrash', { n: trash, s: trash !== 1 ? 's' : '' }), trash, 'openTrash()'));
     alertsEl.parentElement.hidden = rows.length === 0;
@@ -3121,7 +3139,8 @@ const _cookieCheckedAt = {};
 const _cookieCheckedValue = {};
 const OK_RECHECK_MS = 5 * 60 * 1000;
 const UNKNOWN_RECHECK_MS = 60 * 1000;
-let _cookieCheckRunning = false;
+let _cookieCheckRunning = null;
+let _healthFrame = null;
 
 function applyCookieStatus(id) {
   const card = document.querySelector(`.card[data-id="${id}"]`);
@@ -3129,7 +3148,12 @@ function applyCookieStatus(id) {
     card.classList.toggle('cookie-dead', _cookieStatus[id] === 'dead');
     card.classList.toggle('cookie-blocked', _cookieStatus[id] === 'blocked');
   }
-  renderDashboard();
+  if (_healthFrame !== null) return;
+  _healthFrame = requestAnimationFrame(() => {
+    _healthFrame = null;
+    refreshPkgAvatarStatus();
+    renderDashboard();
+  });
 }
 
 // Permission failures, throttling and transport errors do not prove expiry.
@@ -3167,7 +3191,7 @@ function _cookieValidationStatus(result) {
 async function _validateAccountCookie(account) {
   const cookie = account.cookie;
   const previous = _cookieStatus[account.id];
-  _cookieStatus[account.id] = 'checking';
+  if (!previous) _cookieStatus[account.id] = 'checking';
   let result;
   try { result = await api.validateCookie(cookie); }
   catch { result = null; }
@@ -3177,7 +3201,14 @@ async function _validateAccountCookie(account) {
     delete _cookieStatus[account.id];
     return;
   }
-  const next = _cookieValidationStatus(result);
+  // A manual refresh or launch may have supplied a newer result.
+  if (_cookieStatus[account.id] !== (previous || 'checking')) return;
+  const status = _cookieValidationStatus(result);
+  const next = status === 'unknown' && previous === 'blocked' ? previous : status;
+  recordAccountHealth(account, cookie, next, previous);
+}
+
+function recordAccountHealth(account, cookie, next, previous) {
   _cookieStatus[account.id] = next;
   _cookieCheckedAt[account.id] = Date.now();
   _cookieCheckedValue[account.id] = cookie;
@@ -3190,36 +3221,41 @@ async function _validateAccountCookie(account) {
   } else if (next === 'ok' && (previous === 'dead' || previous === 'blocked')) {
     pushStatusHistory(account.id, 'cookie-ok', previous);
   }
-  applyCookieStatus(account.id);
+  const rejected = status => status === 'dead' || status === 'blocked';
+  if (next !== previous && (rejected(previous) || rejected(next))) applyCookieStatus(account.id);
 }
 
 async function checkCookieHealth(list) {
   if (_cookieCheckRunning) return;
   const todo = list.filter(a => a.cookie && _cookieStatus[a.id] === undefined);
   if (!todo.length) return;
-  _cookieCheckRunning = true;
-  try { await _runWithConcurrency(todo, 2, _validateAccountCookie); }
-  finally { _cookieCheckRunning = false; }
+  await runHealthChecks(todo);
 }
 
-async function recheckAllCookies(force) {
-  if (_cookieCheckRunning) return;
+async function runHealthChecks(todo) {
+  _cookieCheckRunning = _runWithConcurrency(todo, 2, _validateAccountCookie);
+  try {
+    await _cookieCheckRunning;
+  } finally {
+    _cookieCheckRunning = null;
+  }
+}
+
+async function recheckAllCookies(force, blockedOnly = false) {
+  if (_cookieCheckRunning) {
+    if (!blockedOnly) return;
+    await _cookieCheckRunning;
+  }
   const now = Date.now();
   const todo = accounts.filter(a => {
-    if (!a.cookie) return false;
+    const status = _cookieStatus[a.id];
+    if (!a.cookie || (blockedOnly && status !== 'blocked')) return false;
     if (_cookieCheckedValue[a.id] !== a.cookie) return true;
-    // A confirmed rejection (expired session or banned/locked account) stays
-    // stopped until the session is replaced.
-    if (_cookieStatus[a.id] === 'dead' || _cookieStatus[a.id] === 'blocked') return false;
-    const interval = _cookieStatus[a.id] === 'ok' ? OK_RECHECK_MS : UNKNOWN_RECHECK_MS;
+    if (status === 'dead') return false;
+    const interval = status === 'unknown' ? UNKNOWN_RECHECK_MS : OK_RECHECK_MS;
     return force || _cookieCheckedAt[a.id] === undefined || now - _cookieCheckedAt[a.id] >= interval;
   });
-  if (!todo.length) return;
-  _cookieCheckRunning = true;
-  try {
-    await _runWithConcurrency(todo, 2, _validateAccountCookie);
-    render();
-  } finally { _cookieCheckRunning = false; }
+  if (todo.length) await runHealthChecks(todo);
 }
 setInterval(() => { if (accounts.length) recheckAllCookies(false); }, 60000);
 
@@ -3676,7 +3712,7 @@ function openEdit(id) {
   closeAllCdd();
   renderCategorySelector(editAcc.categoryId || '');
   const refreshBtn = document.getElementById('edit-refresh-btn');
-  if (refreshBtn) { refreshBtn.disabled = false; refreshBtn.innerHTML = '<span class="material-icons-round" style="font-size:15px">refresh</span>'+esc(t('edit.refresh')); }
+  if (refreshBtn) refreshBtn.disabled = refreshBtn.hasAttribute('aria-busy');
   document.getElementById('in-target').value = editAcc.gameTarget || '';
   document.getElementById('in-password').value = editAcc.password || '';
   // Reset follow field/status -- it's a lookup tool, not a saved value.
@@ -3754,12 +3790,23 @@ async function saveEdit() {
 // the record in place, so renamed/merged accounts keep their card accurate.
 async function refreshEditFromRoblox() {
   if (!editAcc) return;
+  const account = editAcc;
+  const cookie = account.cookie;
   const btn = document.getElementById('edit-refresh-btn');
-  if (btn) { btn.disabled = true; btn.innerHTML = '<div class="spin"></div>Refreshing'; }
+  if (btn) {
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
+  }
   try {
-    const res = await api.validateCookie(editAcc.cookie);
-    if (!res || !res.ok) { toast(res?.reason || 'Cookie is invalid or could not be verified', 'err'); return; }
-    const updated = await api.updateAccount(editAcc.id, { username: res.username, userId: res.userId });
+    const res = await api.validateCookie(cookie);
+    if (editAcc !== account || !accounts.some(a => a.id === account.id && a.cookie === cookie)) return;
+    if (!res?.ok) {
+      toast(res?.reason || t('edit.refreshFailed'), 'err');
+      return;
+    }
+    recordAccountHealth(account, cookie, 'ok', _cookieStatus[account.id]);
+    const updated = await api.updateAccount(account.id, { username: res.username, userId: res.userId });
+    if (editAcc !== account) return;
     if (updated) {
       const idx = accounts.findIndex(a => a.id === editAcc.id);
       if (idx !== -1) accounts[idx] = updated;
@@ -3769,9 +3816,12 @@ async function refreshEditFromRoblox() {
       toast(t('acct.refreshed'), 'ok');
     }
   } catch (e) {
-    toast(e?.message || 'Could not refresh account data', 'err');
+    toast(e?.message || t('edit.refreshFailed'), 'err');
   } finally {
-    if (btn) { btn.disabled = false; btn.innerHTML = '<span class="material-icons-round" style="font-size:15px">refresh</span>Refresh from Roblox'; }
+    if (btn) {
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
+    }
   }
 }
 
@@ -6190,7 +6240,8 @@ async function pollRunningCount() {
   // Skip if a push from the backend landed recently.
   if (Date.now() - _lastCountPushAt < 6500) return;
   let n = 0;
-  try { n = await api.getRunningCount(); } catch { n = 0; }
+  try { n = await api.getRunningCount(); } catch { return; }
+  if (n === _mixRunning || Date.now() - _lastCountPushAt < 6500) return;
   _mixRunning = n;
   setRunningBadges(n);
 }
@@ -6226,86 +6277,65 @@ function liveTransition(misses, id, shouldBeLive, isLive, threshold = 2) {
 // push event (onRobloxClosed etc) was missed or lagged. `authoritative` skips
 // the two-poll confirmation below: use it after an explicit Sync, where the
 // backend just enumerated the machine and its answer is final.
+let watchedPollSequence = 0;
 async function pollWatchedIds(opts) {
-  const threshold = opts && opts.authoritative ? 1 : 2;
-  let ids;
-  try { ids = await api.getWatchedIds(); } catch { return; }
-  // Backend returns [{ id, startedAt }] (real start time in ms epoch); older
-  // shapes (plain string arrays) still work via the fallback below.
-  const watched = new Map((Array.isArray(ids) && ids.length && typeof ids[0] === 'object' && ids[0])
-    ? ids.map(x => [x.id, x.startedAt || 0])
-    : (Array.isArray(ids) ? ids.map(id => [id, 0]) : []));
-  // Cards that drop out of the active filter get pulled from the DOM
-  // directly instead of a full render(), which would replay entrance
-  // animations and flicker on every poll tick.
-  const dropFromFilter = (_acctFilter === 'running' || _acctFilter === 'idle')
-    ? id => (_acctFilter === 'running' ? !watched.has(id) : watched.has(id))
-    : null;
+  const sequence = ++watchedPollSequence;
+  const threshold = opts?.authoritative ? 1 : 2;
+  const [live, home] = await Promise.allSettled([api.getWatchedIds(), api.getHomeIds()]);
+  if (sequence !== watchedPollSequence || !Array.isArray(live.value)) return;
+  const watched = new Map();
+  for (const item of live.value) {
+    if (typeof item === 'string') watched.set(item, 0);
+    else if (item?.id) watched.set(item.id, Number(item.startedAt) || 0);
+  }
+  // Search and category filters affect presentation only.
   let changed = false;
-  document.querySelectorAll('.card[data-id]').forEach(card => {
-    const id = card.dataset.id;
-    const move = liveTransition(_liveMissPolls, id, watched.has(id), card.classList.contains('is-live'), threshold);
-    if (move.goLive || move.goIdle) {
+  let clockChanged = false;
+  for (const {id} of accounts) {
+    const move = liveTransition(_liveMissPolls, id, watched.has(id), _launchedIds.has(id), threshold);
+    if (move.goLive) {
+      _launchedIds.add(id);
+      _launchedAt[id] = Date.now();
+      relayoutSoon(id);
       changed = true;
-      card.classList.toggle('is-live', move.goLive);
-      const dot = card.querySelector('.card-dot');
-      if (dot) {
-        dot.classList.toggle('launched', move.goLive);
-        dot.title = move.goLive ? 'Launched' : 'Not launched';
-      }
-      if (move.goLive) {
-        _launchedIds.add(id);
-        const st = watched.get(id);
-        if (st > 0) _launchedAt[id] = st; // real start time from the backend
-        else if (!_launchedAt[id]) _launchedAt[id] = Date.now();
-        ensureCardUp(card, id);
-        relayoutSoon(id);
-      } else {
-        _launchedIds.delete(id);
-        delete _launchedAt[id];
-        const up = card.querySelector('.card-up');
-        if (up) up.remove();
-        logEntry('warn', 'system', `Instance tracking lost for ${_acctLabel(id)} — the backend no longer reports it running`, { accountId: id });
-        layoutCheckEmpty();
-      }
-      if (dropFromFilter && dropFromFilter(id)) card.remove();
+    } else if (move.goIdle) {
+      _launchedIds.delete(id);
+      delete _launchedAt[id];
+      logEntry('warn', 'system', 'Instance tracking lost for ' + _acctLabel(id), { accountId: id });
+      layoutCheckEmpty();
+      changed = true;
     }
-  });
-  // Live status changed → keep the running-first order in real time, no
-    // manual Sync needed.
-    if (changed) reorderCardsByStatus();
-
-    // Reconcile home state (accounts that went to the Roblox tray)
-    try {
-      const homeIds = await api.getHomeIds();
-      const homeSet = new Set(homeIds);
-      const prevHome = new Set(_homeIds);
+    const start = watched.get(id);
+    if (start > 0 && _launchedAt[id] !== start) {
+      _launchedAt[id] = start;
+      clockChanged = true;
+    }
+  }
+  if (Array.isArray(home.value)) {
+    const next = new Set(home.value);
+    if (next.size !== _homeIds.size || [...next].some(id => !_homeIds.has(id))) {
       _homeIds.clear();
-      for (const id of homeIds) _homeIds.add(id);
-      document.querySelectorAll('.card[data-id]').forEach(card => {
-        const id = card.dataset.id;
-        const wasHome = prevHome.has(id);
-        const isNowHome = homeSet.has(id);
-        if (wasHome !== isNowHome) {
-          changed = true;
-          card.classList.toggle('is-home', isNowHome);
-          const dot = card.querySelector('.card-dot');
-          if (dot) {
-            dot.classList.toggle('home', isNowHome);
-            const isLive = watched.has(id);
-            dot.title = isNowHome ? t('accounts.home') : (isLive ? 'Launched' : 'Not launched');
-          }
-          const badge = card.querySelector('.card-home-badge');
-          if (isNowHome && !badge) {
-            const uid = card.querySelector('.card-uid');
-            if (uid) uid.insertAdjacentHTML('afterend', `<div class="card-home-badge">${esc(t('accounts.home'))}</div>`);
-          } else if (!isNowHome && badge) badge.remove();
-        }
-        });
-        } catch {}
-        updateCloseHomeBtn();
-        }
-  function pollStatus() {
+      for (const id of next) _homeIds.add(id);
+      changed = true;
+    }
+  }
+  if (changed) {
+    updateCloseHomeBtn();
+    if (!opts?.authoritative) render();
+    refreshPkgAvatarStatus();
+  } else if (clockChanged) {
+    renderDashboard();
+  }
+}
+function pollStatus() {
+  if (_activityFeed.length && document.getElementById('page-dashboard')?.classList.contains('active')) {
+    document.querySelectorAll('#dash-activity .dash-feed-time').forEach((el, i) => {
+      const entry = _activityFeed[i];
+      if (!entry) return;
+      const time = _actTime(entry.ts);
+      if (el.textContent !== time) el.textContent = time;
+    });
+  }
   pollRunningCount();
   pollWatchedIds();
 }
@@ -6313,16 +6343,15 @@ function startStatusPoll() {
   if (_statusPoll) return;
   pollStatus();
   _statusPoll = setInterval(pollStatus, 3000);
-  // Refresh uptime labels in place (no re-render) while the Accounts page is
-  // visible, so "há 2h 34min" keeps ticking without flashing the grid.
   if (_uptimeTimer) return;
   _uptimeTimer = setInterval(() => {
+    if (document.hidden || !_launchedIds.size || _acctView !== 'grid') return;
     if (!document.getElementById('page-accounts')?.classList.contains('active')) return;
-    document.querySelectorAll('.card.is-live .card-up').forEach(el => {
+    document.querySelectorAll('#grid .card-up').forEach(el => {
       const id = el.closest('.card')?.dataset.id;
-      if (id && _launchedAt[id]) el.textContent = fmtUptime(_launchedAt[id]);
+      if (_launchedAt[id]) el.textContent = fmtUptime(_launchedAt[id]);
     });
-  }, 30000);
+  }, 1000);
 }
 
 // ── Sync instances ────────────────────────────────────────────────────────
@@ -6342,10 +6371,9 @@ async function syncInstances(src) {
     }
   });
   try {
-    await api.syncInstances();
+    await Promise.all([api.syncInstances(), recheckAllCookies(true, true)]);
     await pollRunningCount();
     await pollWatchedIds({ authoritative: true });
-    renderDashboard();
     render();
     logEntry('info', 'system', 'Instances synced with reality');
   } catch (e) {

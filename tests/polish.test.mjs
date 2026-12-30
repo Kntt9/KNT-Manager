@@ -17,7 +17,7 @@ test('sync never overwrites the translated label or the icon, including failures
   let calls=0;
   const context=vm.createContext({_syncInFlight:false,document:{getElementById:id=>id==='acct-sync-btn'?btn:null},
     api:{syncInstances(){assert(btn.busy);if(++calls===2)throw Error('offline')}},
-    pollRunningCount(){},pollWatchedIds(){},renderDashboard(){},render(){},logEntry(){}});
+    recheckAllCookies(force,blockedOnly){assert(force && blockedOnly);},pollRunningCount(){},pollWatchedIds(){},renderDashboard(){},render(){},logEntry(){}});
   vm.runInContext(area(js,'async function syncInstances(','async function mixRefreshRunning'),context);
   for(let n=0;n<3;n++){
     await context.syncInstances('accounts');

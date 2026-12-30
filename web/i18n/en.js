@@ -200,6 +200,7 @@ window.I18N.en = {
   'dash.trash': 'In trash',
   'dash.alerts': 'Alerts',
   'dash.noAlerts': 'All clear — no alerts.',
+  'dash.blockedAccounts': '{n} blocked account{s}',
   'dash.expiredCookies': '{n} expired cookie{s}',
   'dash.accountsInTrash': '{n} account{s} in trash',
   'dash.cats': 'Accounts by category',
@@ -219,7 +220,7 @@ window.I18N.en = {
   'dash.addAccount': 'Add account',
   'dash.newGroup': 'New group',
   'dash.syncBtn': 'Sync',
-  'dash.syncBtnTitle': 'Sync running instances with reality',
+  'dash.syncBtnTitle': 'Sync instances and recheck blocked accounts',
 
   // ── common actions ──
   'common.cancel': 'Cancel',
@@ -432,6 +433,7 @@ window.I18N.en = {
   'accounts.privateServer': 'Private server',
   'edit.target': 'Game ID, Invite Link, or Private Server Link',
   'edit.targetPh': 'e.g. 6872265039 or https://www.roblox.com/share?...',
+  'edit.refreshFailed': 'Could not verify the account.',
   'edit.refresh': 'Refresh from Roblox',
   'edit.refreshHint': 'Re-fetches the username and user ID from the saved cookie.',
   'edit.follow': 'Follow user',

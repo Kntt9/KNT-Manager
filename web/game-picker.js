@@ -47,7 +47,17 @@ function installGamePicker() {
     <div class="modal-actions"><button class="btn btn-ghost" id="game-picker-cancel" data-i18n="common.cancel"></button><button class="btn btn-primary" id="game-picker-apply" data-i18n="rework.pickerTitle" disabled></button></div>
   </div>`;
   document.body.append(overlay);
-  overlay.onclick = event=>{if(event.target === overlay && !_gamePicker?.busy) closeModal(overlay.id);};
+  let backdropPointer = null;
+  overlay.addEventListener('pointerdown', event => {
+    backdropPointer = event.target === overlay && event.button === 0 && !_gamePicker?.busy
+      ? event.pointerId : null;
+  }, true);
+  overlay.addEventListener('pointercancel', () => { backdropPointer = null; });
+  overlay.addEventListener('pointerup', event => {
+    const outside = event.target === overlay && event.pointerId === backdropPointer;
+    backdropPointer = null;
+    if (outside && !_gamePicker?.busy) closeModal(overlay.id);
+  });
   overlay.addEventListener('knt:dialog-closed',()=>{if (_gamePicker) {clearTimeout(_gamePicker.timer);_gamePicker.sequence++;}});
   document.getElementById('game-picker-search').oninput=()=>{
     const state=_gamePicker; clearTimeout(state.timer); state.sequence++;
@@ -93,9 +103,12 @@ function showGamePicker(context) {
 }
 async function loadGamePicker() {
   const state=_gamePicker, sequence=++state.sequence;
+  clearTimeout(state.timer);
   const query=document.getElementById('game-picker-search').value.trim();
   const status=document.getElementById('game-picker-status'), grid=document.getElementById('game-picker-grid');
-  status.textContent=t('charts.loading'); grid.replaceChildren();
+  status.textContent=t('charts.loading');
+  grid.replaceChildren();
+  grid.scrollTop = 0;
   ['popular','favorites'].forEach(tab=>{
     const active=(tab==='favorites')===state.favorites;
     document.getElementById('picker-'+tab).setAttribute('aria-pressed',String(active));
@@ -151,16 +164,23 @@ async function applyGamePicker() {
   if (!removing && !validGameTarget(state.target)) return;
   state.busy=true;state.sequence++;clearTimeout(state.timer);
   const overlay=document.getElementById('m-game-picker');
+  overlay.dataset.backdropClose='false';
   overlay.querySelectorAll('input,button').forEach(el=>el.disabled=true);
   const apply=document.getElementById('game-picker-apply');apply.textContent=t('rework.saving');
   const total=state.groupId ? 1 : state.ids.length;
-  const result=state.groupId
-    ? {ok:await workspaceSaveGroup(state.groupId,{link:state.target}) ? 1 : 0}
-    : await saveGameDestinations([...state.ids],state.target);
+  let result;
+  try {
+    result = state.groupId
+      ? {ok:await workspaceSaveGroup(state.groupId,{link:state.target}) ? 1 : 0}
+      : await saveGameDestinations([...state.ids],state.target);
+  } catch {
+    result = {ok:0, failed:state.ids};
+  }
   const saved=state.groupId ? result.ok===1 : !result.failed.length;
   if (!state.groupId) render();
   if (_gamePicker!==state) return;
   state.busy=false;
+  overlay.dataset.backdropClose='true';
   overlay.querySelectorAll('input,button').forEach(el=>el.disabled=false);
   apply.textContent=t('rework.pickerTitle');updateGamePickerSelection();
   if (state.groupId) {
