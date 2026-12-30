@@ -1,0 +1,38 @@
+name: Relatar um problema
+description: Descreva uma falha que você encontrou no KNT Manager.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este formulário é público. Oculte cookies, senhas, webhooks, links de servidores privados e informações pessoais. Evite anexar arquivos de backup ou logs completos.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do KNT Manager
+      placeholder: Ex. 3.1.0 portátil
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Sistema
+      options:
+        - Windows 10
+        - Windows 11
+        - Demonstração web
+        - Outro
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      description: Em qual aba aconteceu e o que você fez até a falha ocorrer?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Resultado
+      description: O que aconteceu e o que você esperava que acontecesse?
+    validations:
+      required: true

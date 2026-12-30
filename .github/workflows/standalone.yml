@@ -36,9 +36,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'PE inspection failed' }
           $imports | Set-Content dist\DEPENDENCIES.txt
           if ($imports -match 'WebView2Loader\.dll') { throw 'Standalone executable still imports WebView2Loader.dll' }
-          Copy-Item $exe dist\KNT-Manager-v2.5.0.exe
-          $hash = (Get-FileHash dist\KNT-Manager-v2.5.0.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  KNT-Manager-v2.5.0.exe" | Set-Content dist\SHA256.txt
+          Copy-Item $exe dist\KNT-Manager.exe
+          $hash = (Get-FileHash dist\KNT-Manager.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  KNT-Manager.exe" | Set-Content dist\SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: KNT-Manager-standalone-Windows
