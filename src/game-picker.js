@@ -47,17 +47,6 @@ function installGamePicker() {
     <div class="modal-actions"><button class="btn btn-ghost" id="game-picker-cancel" data-i18n="common.cancel"></button><button class="btn btn-primary" id="game-picker-apply" data-i18n="rework.pickerTitle" disabled></button></div>
   </div>`;
   document.body.append(overlay);
-  let backdropPointer = null;
-  overlay.addEventListener('pointerdown', event => {
-    backdropPointer = event.target === overlay && event.button === 0 && !_gamePicker?.busy
-      ? event.pointerId : null;
-  }, true);
-  overlay.addEventListener('pointercancel', () => { backdropPointer = null; });
-  overlay.addEventListener('pointerup', event => {
-    const outside = event.target === overlay && event.pointerId === backdropPointer;
-    backdropPointer = null;
-    if (outside && !_gamePicker?.busy) closeModal(overlay.id);
-  });
   overlay.addEventListener('knt:dialog-closed',()=>{if (_gamePicker) {clearTimeout(_gamePicker.timer);_gamePicker.sequence++;}});
   document.getElementById('game-picker-search').oninput=()=>{
     const state=_gamePicker; clearTimeout(state.timer); state.sequence++;

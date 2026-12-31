@@ -3574,8 +3574,7 @@ document.addEventListener('mouseout', e => {
 });
 window.addEventListener('scroll', hideAvTip, true);
 
-// Which add-account method is showing: 'password' (default), 'browser',
-// 'cookie' or 'waiting' while the login window is open.
+let loginAttempt = 0;
 let _loginTab = 'password';
 
 function loginTab(name) {
@@ -3606,10 +3605,7 @@ function openLogin() {
   setTimeout(() => { try { userEl && userEl.focus(); } catch {} }, 60);
 }
 
-// Username + password typed in the dialog, or null when either is blank.
-// Blank means "just open the login window" (the browser tab behavior), so
-// someone who prefers to type inside Roblox is never forced to hand the
-// password over.
+// Only the Password tab supplies credentials to the official login window.
 function normalizeLoginCreds(username, password) {
   const user = (username || '').trim();
   const pass = password || '';
@@ -3621,10 +3617,18 @@ function normalizeLoginCreds(username, password) {
 }
 
 async function startBrowserLogin() {
-  const fromTab = _loginTab === 'browser' ? 'browser' : 'password';
+  if (_loginTab === 'waiting') return;
+  const fromTab = _loginTab;
   const userEl = document.getElementById('login-user-input');
   const passEl = document.getElementById('login-pass-input');
-  const creds = normalizeLoginCreds(userEl && userEl.value, passEl && passEl.value);
+  const creds = fromTab === 'password' ? normalizeLoginCreds(userEl.value, passEl.value) : null;
+  if (fromTab === 'password' && !creds) {
+    setStatus('login-status', 'err', esc(t('login.invalidFields')));
+    const field = !userEl.value.trim() || userEl.value.trim().length > 128 ? userEl : passEl;
+    field.focus();
+    return;
+  }
+  const attempt = ++loginAttempt;
   const genericTip = document.getElementById('login-waiting-generic');
   const prefillTip = document.getElementById('login-waiting-prefilled');
   if (genericTip) genericTip.style.display = creds ? 'none' : '';
@@ -3638,9 +3642,16 @@ async function startBrowserLogin() {
   // Kick the backend off first, then wipe the password from the dialog: it is
   // already inside the call, so it never lingers in the DOM (or in the modal)
   // for the up-to-5-minute wait, and nothing here is logged.
-  const pending = api.openLogin(creds);
-  if (passEl) passEl.value = '';
-  const res = await pending;
+  let res;
+  try {
+    const pending = api.openLogin(creds);
+    if (passEl) passEl.value = '';
+    res = await pending;
+  } catch {
+    if (passEl) passEl.value = '';
+    res = {success:false, error:t('login.openFailed')};
+  }
+  if (attempt !== loginAttempt) return;
   if (!document.getElementById('m-login').classList.contains('open')) return;
   if (!res || !res.success) {
     if (res && res.error && res.error !== 'Login window closed') {
@@ -3659,6 +3670,7 @@ async function startBrowserLogin() {
 
 
 function cancelLogin() {
+  loginAttempt++;
   const passEl = document.getElementById('login-pass-input');
   if (passEl) passEl.value = '';
   closeModal('m-login');
@@ -5966,11 +5978,35 @@ async function refreshMultiStatus() {
   paintProtectSignIn();
 }
 
-document.querySelectorAll('.overlay').forEach(o => {
-  o.addEventListener('mousedown', e => {
-    if (e.target === o && o.dataset.backdropClose === 'true') closeModal(o.id);
-  });
-});
+// A click can target the backdrop when a selection starts inside a dialog.
+// Require one short, uninterrupted primary press on the same top backdrop.
+function installBackdropDismissal() {
+  let press = null;
+  const reset = () => { press = null; };
+  const matches = e => press && e.pointerId === press.id && e.target === press.overlay
+    && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 5;
+  document.addEventListener('pointerdown', e => {
+    reset();
+    if (e.button !== 0 || !e.isPrimary || e.target.dataset?.backdropClose !== 'true') return;
+    if (e.target === KntUi.top()) press = {overlay:e.target, id:e.pointerId, x:e.clientX, y:e.clientY};
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (press && !matches(e)) reset();
+  }, true);
+  document.addEventListener('pointercancel', reset, true);
+  document.addEventListener('knt:dialog-closed', reset, true);
+  window.addEventListener('blur', reset);
+  document.addEventListener('pointerup', e => {
+    const overlay = matches(e) && press.overlay;
+    reset();
+    if (!overlay || e.button !== 0 || overlay !== KntUi.top() || overlay.dataset.backdropClose !== 'true') return;
+    if (overlay.id === 'm-login') cancelLogin();
+    else if (overlay.id === 'm-launch') cancelLaunchOrClose();
+    else if (overlay.id === 'm-region-picker') closeRegionPicker();
+    else closeModal(overlay.id);
+  }, true);
+}
+installBackdropDismissal();
 document.addEventListener('keydown', e => {
   // Ctrl/Cmd+F opens native-style find on the logs page.
   if (!KntUi.top() && (e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F') && document.getElementById('page-logs')?.classList.contains('active')) {

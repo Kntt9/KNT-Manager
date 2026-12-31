@@ -109,14 +109,35 @@ test('clearing a saved single-account game allows removal and clears the cached 
 
 test('picker closes only on a complete primary press on the backdrop', () => {
   const listeners = {}, closed = [];
-  const overlay = {dataset:{}, addEventListener(type,fn){listeners[type]=fn;}};
+  const overlay = {dataset:{}, addEventListener(){}};
   const document = {
     getElementById:id=>id==='m-game-picker'?null:{},
-    createElement:()=>overlay, body:{append(){}}
+    createElement:()=>overlay, body:{append(){}},
+    addEventListener(type,fn){listeners[type]=fn;}
   };
-  const h = harness({document,closeModal:id=>closed.push(id)});
+  const h = harness({document,window:document,KntUi:{top:()=>overlay},closeModal:id=>closed.push(id)});
   h.installGamePicker();
-  const outside = {target:overlay,button:0,pointerId:1};
+  const renderer = readFileSync(new URL('../src/renderer.js', import.meta.url),'utf8');
+  const start = renderer.indexOf('function installBackdropDismissal()');
+  const end = renderer.indexOf('installBackdropDismissal();',start);
+  vm.runInContext(renderer.slice(start,end)+'installBackdropDismissal();',h);
+  const outside = {target:overlay,button:0,isPrimary:true,pointerId:1,clientX:100,clientY:20};
+  for (const event of ['pointercancel','blur','knt:dialog-closed']) {
+    listeners.pointerdown(outside);
+    listeners[event]();
+    listeners.pointerup(outside);
+  }
+  listeners.pointerdown(outside);
+  listeners.pointermove({...outside,clientY:60});
+  listeners.pointerup(outside);
+  listeners.pointerdown(outside);
+  listeners.pointerup({...outside,pointerId:2});
+  listeners.pointerdown(outside);
+  overlay.dataset.backdropClose='false';
+  listeners.pointerup(outside);
+  overlay.dataset.backdropClose='true';
+  assert.doesNotMatch(readFileSync(new URL('../src/index.html', import.meta.url),'utf8'), /onclick="if\(event.target===this\)/);
+  assert.equal(overlay.onclick,undefined);
   const inside = {...outside,target:{}};
   listeners.pointerdown(inside);
   listeners.pointerup(outside);

@@ -12,8 +12,8 @@ function model(){
   return ctx;
 }
 test('v3 uses the same release number throughout',()=>{
-  for(const file of ['package.json','package-lock.json','src-tauri/tauri.conf.json'])assert.equal(JSON.parse(read(file)).version,'3.1.0');
-  for(const file of ['src-tauri/Cargo.toml','src-tauri/Cargo.lock'])assert.match(read(file),/name = "mr_tauri"\s+version = "3\.1\.0"/);
+  for(const file of ['package.json','package-lock.json','src-tauri/tauri.conf.json'])assert.equal(JSON.parse(read(file)).version,'3.1.1');
+  for(const file of ['src-tauri/Cargo.toml','src-tauri/Cargo.lock'])assert.match(read(file),/name = "mr_tauri"\s+version = "3\.1\.1"/);
 });
 test('monitor normalizes CPU by core count and discards stale samples and PID changes',()=>{
   const {measure,sum}=model();

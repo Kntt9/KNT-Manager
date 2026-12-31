@@ -1,11 +1,13 @@
 # KNT Manager
 
-## Em desenvolvimento
+## 3.1.1
 
+- Em Adicionar conta, a aba Senha espera o formulário oficial do Roblox carregar e preserva as alterações feitas à mão. A confirmação continua na janela do Roblox.
+- Campos incompletos exibem um aviso. Na aba Entrar com o Roblox, a janela abre sem usar os dados da aba Senha.
 - O relógio fica ao lado do status do cartão e mostra horas, minutos e segundos, como no painel.
 - O botão Sincronizar pede uma nova verificação das contas bloqueadas. A interface também solicita verificações periódicas e respeita a pausa de autenticação do aplicativo.
 - Os alertas do painel distinguem contas bloqueadas de sessões expiradas.
-- Arrastar o mouse de dentro da janela Definir jogo e soltá-lo fora mantém a janela aberta.
+- Arrastar o mouse de dentro de Definir jogo e de outras janelas e soltá-lo fora mantém a janela aberta. Um clique direto no fundo continua fechando as janelas que permitem essa ação.
 - O monitor acompanha contas ocultas pelos filtros e evita redesenhar o painel quando a contagem permanece igual.
 - A inicialização aguarda os módulos de grupos e do painel antes de começar a monitorar sessões.
 

@@ -603,7 +603,7 @@
     writeFpsCap: (cap) => { settings.fpsCap = parseInt(cap, 10) || 60; save(LS.settings, settings); return Promise.resolve({ ok: true }); },
 
     // ── version info ──────────────────────────────────────────────────────
-    getAppVersion: () => Promise.resolve('3.1.0-web'),
+    getAppVersion: () => Promise.resolve('3.1.1-web'),
     getRobloxVersion: async (channel) => {
       try {
         const r = await fetch('/api/roblox-version', { signal: AbortSignal.timeout(5000) });

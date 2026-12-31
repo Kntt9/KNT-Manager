@@ -29,7 +29,7 @@
 <div id="app-bg" aria-hidden="true"><div class="app-bg-photo" id="app-bg-photo"></div></div>
 <div id="titlebar">
   <div class="tb-brand">
-    <div class="tb-name">KNT Manager</div><b class="v-version">3.1</b>
+    <div class="tb-name">KNT Manager</div><b class="v-version">3.1.1</b>
     <span class="tb-version" id="tb-roblox-ver">-</span>
     <span class="tb-running" id="tb-running" data-i18n-title="nav.runningTitle" title="Roblox instances launched by KNT Manager and still running" style="display:none"></span>
   </div>
@@ -1007,7 +1007,7 @@
   <button class="btn btn-ghost" onclick="clearSelection()" data-i18n="common.cancel"><span class="material-icons-round" style="font-size:15px">close</span></button>
 </div>
 <!-- tracking region picker -->
-<div class="overlay" id="m-region-picker" data-backdrop-close="true" onclick="if(event.target===this)closeRegionPicker()">
+<div class="overlay" id="m-region-picker" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:660px;max-width:92vw">
     <div class="modal-title" data-i18n="tracking.regionTitle">Outline capture region</div>
     <div class="modal-sub" data-i18n="tracking.regionSub">Drag to outline one or more spots to capture. Click a spot to remove it. Leave empty to capture the full window.</div>
@@ -1036,7 +1036,7 @@
 <!-- encryption unlock / setup modal -->
 <div class="overlay enc-overlay" id="m-enc" data-backdrop-close="false">
   <div class="modal enc-card" onclick="event.stopPropagation()">
-    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.1</b></div>
+    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.1.1</b></div>
     <div class="enc-title" id="enc-title" data-i18n="enc.title">Enter your encryption key</div>
     <div class="enc-sub" id="enc-desc" data-i18n="enc.desc">Enter the key you set to unlock your saved accounts.</div>
     <div class="enc-field">
@@ -1066,12 +1066,12 @@
     </div>
     <!-- tab: username + password, prefilled into the Roblox window -->
     <div id="login-panel-password">
-      <div class="modal-sub" style="margin-bottom:12px" data-i18n="login.passwordSub">Signs in on Roblox for you. Your password is only used for this and isn't saved.</div>
+      <div class="modal-sub" style="margin-bottom:12px" data-i18n="login.passwordSub">KNT fills in your details on Roblox. Review them and click Log In. Your password is not saved.</div>
       <div class="field" style="margin-bottom:8px">
         <input type="text" id="login-user-input" autocomplete="username" spellcheck="false"
                data-i18n-ph="login.userPh" data-i18n-aria="login.userPh"
                placeholder="Username" aria-label="Username"
-               onkeydown="if(event.key==='Enter')startBrowserLogin()"/>
+               onkeydown="if(event.key==='Enter')document.getElementById('login-pass-input').focus()"/>
       </div>
       <div class="field" style="margin-bottom:12px">
         <div style="display:flex;gap:8px;align-items:stretch">
@@ -1096,7 +1096,6 @@
         <span class="material-icons-round" style="font-size:16px">language</span><span data-i18n="login.browser">Sign in with Roblox</span>
       </button>
     </div>
-    <!-- tab: cookie -->
     <!-- waiting: the login window is open (and, for the password tab, prefilled) -->
     <div id="login-panel-waiting" style="display:none">
       <!-- Downloading Chrome -->
@@ -1111,7 +1110,7 @@
       <div id="login-waiting" class="login-wait">
         <div class="spin" style="width:18px;height:18px;border-width:2.5px;color:var(--ac)"></div>
         <p id="login-waiting-generic" data-i18n-html="login.waitingHtml">Waiting for login…<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Sign in on the Roblox window that just opened.</span></p>
-        <p id="login-waiting-prefilled" style="display:none" data-i18n-html="login.prefilledWaitingHtml">Username and password filled in.<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Solve the CAPTCHA in the Roblox window, if any, and click Log In.</span></p>
+        <p id="login-waiting-prefilled" style="display:none" data-i18n-html="login.prefilledWaitingHtml">Waiting for you to confirm on Roblox.<br/><span style="font-size:12px;color:var(--t2);font-weight:500">Solve the CAPTCHA in the Roblox window, if any, and click Log In.</span></p>
       </div>
     </div>
     <div class="mst hidden" id="login-status"></div>
@@ -1239,7 +1238,7 @@
   </div>
 </div>
 <!-- launch modal -->
-<div class="overlay" id="m-launch" onclick="if(event.target===this)cancelLaunchOrClose()">
+<div class="overlay" id="m-launch" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:420px">
     <div class="modal-title" data-i18n="ui.startTitle">Start account</div>
     <div class="modal-sub" data-i18n="ui.startHint">Check the account and destination before starting.</div>
@@ -1282,7 +1281,7 @@
   </div>
 </div>
 <!-- server list modal -->
-<div class="overlay" id="m-servers" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-servers')">
+<div class="overlay" id="m-servers" data-backdrop-close="true">
   <div class="modal srv-modal" onclick="event.stopPropagation()">
     <div class="srv-head">
       <div style="min-width:0">
@@ -1406,7 +1405,7 @@
 <script src="assets/v3.js"></script>
 <script src="assets/hub.js"></script>
 <!-- help modal -->
-<div class="overlay" id="m-help" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-help')">
+<div class="overlay" id="m-help" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:380px">
     <div class="modal-title" data-i18n="help.title">How to use</div>
     <div style="display:flex;flex-direction:column;gap:10px;margin:14px 0">
@@ -1461,7 +1460,7 @@
   </div>
 </div>
 <!-- auto layout -->
-<div class="overlay" id="m-layout" data-backdrop-close="true" onclick="if(event.target===this)closeModal('m-layout')">
+<div class="overlay" id="m-layout" data-backdrop-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:480px">
     <div class="modal-title" data-i18n="layoutModal.title">Auto layout</div>
     <div class="modal-sub" style="margin-bottom:0" data-i18n="layoutModal.sub">Lines your running Roblox windows up on this screen. Minimized windows are skipped.</div>

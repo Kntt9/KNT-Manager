@@ -186,18 +186,29 @@ pub struct LoginCredentials {
     pub password: String,
 }
 
-// Runs inside the login window. The values are baked in as string literals
-// (built by build_prefill_script, so quoting/backslashes/newlines cannot break
-// out), which makes re-injecting the script for a slow page load harmless: the
-// window flag keeps a single attempt per document.
-//
-// The page is a React app, so a plain `input.value = x` is ignored -- the
-// native property setter plus input/change events is what makes React accept
-// the value, otherwise the fields look empty to the form right after typing.
+fn is_login_page(url: &Url) -> bool {
+    if url.origin().ascii_serialization() != "https://www.roblox.com" {
+        return false;
+    }
+    let path = url.path().trim_end_matches('/');
+    if path == "/login" {
+        return true;
+    }
+    let Some(locale) = path.strip_prefix('/').and_then(|p| p.strip_suffix("/login")) else {
+        return false;
+    };
+    let letters = |s: &str| s.len() == 2 && s.bytes().all(|c| c.is_ascii_alphabetic());
+    letters(locale) || locale.split_once('-').is_some_and(|(a, b)| letters(a) && letters(b))
+}
+
+// Check again inside the document in case it navigated after the native URL check.
 const PREFILL_HEAD: &str = r#"(function () {
-  if (window.__mrLoginPrefillInjected) return;
+  function onLoginPage() {
+    return window === window.top && location.origin === 'https://www.roblox.com'
+      && /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?login\/?$/i.test(location.pathname);
+  }
+  if (!onLoginPage() || window.__mrLoginPrefillInjected) return;
   window.__mrLoginPrefillInjected = true;
-  if (!/roblox\.com$/i.test(location.hostname)) return;
 
   var creds = {
     username: "#;
@@ -215,52 +226,52 @@ const PREFILL_TAIL: &str = r#"
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function pickUsername() {
-    return document.querySelector('#login-username')
-      || document.querySelector('input[name="username"]')
-      || document.querySelector('input[autocomplete*="username"]');
+  function usable(el) {
+    return !el.disabled && !el.readOnly && el.getClientRects().length > 0
+      && getComputedStyle(el).visibility === 'visible';
   }
 
-  function pickPassword() {
-    return document.querySelector('#login-password')
-      || document.querySelector('input[name="password"]')
-      || document.querySelector('input[type="password"]');
+  var attempts = 0;
+  var stable = 0;
+  function stop() {
+    clearInterval(timer);
+    document.removeEventListener('input', onEdit, true);
+    window.removeEventListener('pagehide', stop);
+    creds.username = creds.password = '';
   }
-
-  var userDone = false;
-  var passDone = false;
+  function onEdit(event) {
+    if (event.isTrusted && event.target instanceof HTMLInputElement) stop();
+  }
 
   function tryFill() {
-    if (!userDone) {
-      var u = pickUsername();
-      if (u) {
-        setNativeValue(u, creds.username);
-        userDone = u.value === creds.username;
-      }
-    }
-    if (!passDone) {
-      var p = pickPassword();
-      if (p) {
-        setNativeValue(p, creds.password);
-        passDone = p.value === creds.password;
-      }
-    }
-    return userDone && passDone;
-  }
+    if (!onLoginPage() || ++attempts > 120) return stop();
+    var fields = Array.from(document.querySelectorAll('input')).filter(usable);
+    var passwords = fields.filter(el => el.type === 'password' && el.autocomplete !== 'new-password');
+    var pass = passwords.find(el => el.matches('#login-password')) ||
+      (passwords.length === 1 ? passwords[0] : null);
+    if (!pass) { stable = 0; return; }
+    var candidates = fields.filter(el => el.form === pass.form && ['text','email','tel'].includes(el.type));
+    var user = candidates.find(el => el.matches('#login-username, [name="username" i], [autocomplete~="username"]'))
+      || (candidates.length === 1 ? candidates[0] : null);
+    if (!user) { stable = 0; return; }
+    if ((user.value && user.value !== creds.username) || (pass.value && pass.value !== creds.password)) return stop();
 
-  var timer = null;
-  if (tryFill()) {
-    creds.password = '';
-    return;
-  }
-  var attempts = 0;
-  timer = setInterval(function () {
-    attempts += 1;
-    if (tryFill() || attempts >= 60) {
-      clearInterval(timer);
-      creds.password = '';
+    // React can replace both nodes during hydration. Re-check the live fields
+    // for a short interval, without dispatching events for unchanged values.
+    if (user.value && pass.value) {
+      if (++stable >= 6) stop();
+      return;
     }
-  }, 500);
+    stable = 0;
+    if (!user.value) setNativeValue(user, creds.username);
+    if (user.value === creds.username && pass.isConnected && !pass.value && onLoginPage()) {
+      setNativeValue(pass, creds.password);
+    }
+  }
+  document.addEventListener('input', onEdit, true);
+  window.addEventListener('pagehide', stop);
+  var timer = setInterval(tryFill, 250);
+  tryFill();
 })();"#;
 
 // Composed by concatenation, not by placeholder replacement, so a username or
@@ -305,6 +316,8 @@ pub async fn open_login(
         }
     };
 
+    // Deliver once after navigation, never to an intermediate page or frame.
+    let pending_login = std::sync::Mutex::new(credentials);
     // incognito: a persistent cookie store here would leak the session
     // across login attempts, silently reusing whichever account was already
     // logged in instead of showing a fresh login page.
@@ -314,6 +327,16 @@ pub async fn open_login(
         .resizable(true)
         .center()
         .incognito(true)
+        .on_page_load(move |window, payload| {
+            if !matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                || !is_login_page(payload.url())
+            {
+                return;
+            }
+            if let Some(creds) = pending_login.lock().unwrap().take() {
+                let _ = window.eval(build_prefill_script(&creds.username, &creds.password));
+            }
+        })
         .build()
     {
         Ok(w) => w,
@@ -327,39 +350,6 @@ pub async fn open_login(
             }
         }
     };
-
-    // Fill the login form as soon as the page has one. Retries cover the
-    // page's own redirects/slow first paint; the injected script's flag keeps
-    // exactly one attempt per document, so the fields are never fought over
-    // once they already hold our values (the user can still edit them, and
-    // anything they type before the fill lands wins -- the fill stops on the
-    // first success).
-    if let Some(creds) = credentials {
-        let script = build_prefill_script(&creds.username, &creds.password);
-        let w = window.clone();
-        tauri::async_runtime::spawn(async move {
-            // The first calls can land before the webview has a document, so a
-            // failure here just means "not yet" -- keep retrying. The script
-            // itself is idempotent per document, so once the page is there it
-            // fills once and stops on its own.
-            let mut consecutive_errors = 0;
-            for attempt in 0..40 {
-                match w.eval(script.clone()) {
-                    Ok(()) => consecutive_errors = 0,
-                    Err(_) => {
-                        consecutive_errors += 1;
-                        // Past the window's first few seconds, repeated
-                        // failures mean it was closed: stop instead of holding
-                        // the password for the rest of the retry budget.
-                        if attempt > 10 && consecutive_errors >= 2 {
-                            return;
-                        }
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(700)).await;
-            }
-        });
-    }
 
     let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
@@ -387,7 +377,7 @@ pub async fn open_login(
         let timeout = Duration::from_secs(5 * 60);
         loop {
             if started.elapsed() >= timeout {
-                return LoginResult { success: false, cookie: None, username: None, user_id: None, error: Some("Timed out waiting for login. Please try again, or use \"Paste Cookie\".".into()) };
+                return LoginResult { success: false, cookie: None, username: None, user_id: None, error: Some("Timed out waiting for login. Please try again.".into()) };
             }
             if closed.load(std::sync::atomic::Ordering::SeqCst) {
                 return LoginResult { success: false, cookie: None, username: None, user_id: None, error: Some("Login window closed".into()) };
@@ -510,6 +500,20 @@ mod tests {
         let start = script.find(from).expect("literal start") + from.len();
         let end = script[start..].find(to).expect("literal end") + start;
         script[start..end].to_string()
+    }
+
+    #[test]
+    fn prefill_only_targets_official_login_pages() {
+        for route in ["/login", "/pt/login/", "/pt-BR/login?from=app"] {
+            assert!(is_login_page(&Url::parse(&format!("https://www.roblox.com{route}")).unwrap()));
+        }
+        for other in [
+            "http://www.roblox.com/login", "https://www.roblox.com:444/login",
+            "https://example.org/login", "https://www.roblox.com/signup",
+            "https://www.roblox.com/account/login", "https://www.roblox.com/login/reset",
+        ] {
+            assert!(!is_login_page(&Url::parse(other).unwrap()));
+        }
     }
 
     #[test]
