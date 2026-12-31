@@ -11,7 +11,7 @@ const code = source.slice(start, source.indexOf('\nlet chartTab =', start));
 
 function harness(id, dismissible = true) {
   const actions = [];
-  const modal = {id, dataset: {backdropClose: String(dismissible)}};
+  const modal = {id, dataset: {escapeClose: String(dismissible)}};
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, {id, style: {display:'none'}, classList: {contains: () => true}});
@@ -56,4 +56,17 @@ test('background shortcuts stay blocked, and Escape uses login cancellation', ()
   const login = harness('m-login');
   login.press('Escape');
   assert.deepEqual(login.actions,[['cancelLogin']]);
+});
+
+test('dialogs have no backdrop actions and Escape respects pending game saves', () => {
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const overlays = html.match(/<div class="overlay[^"]*"[^>]*>/g);
+  assert.ok(overlays.length > 0);
+  for (const tag of overlays) assert.doesNotMatch(tag, /data-backdrop-close|on(?:click|pointer|mouse)/);
+  const picker = harness('m-game-picker');
+  picker.press('Escape');
+  assert.deepEqual(picker.actions,[['close','m-game-picker']]);
+  const saving = harness('m-game-picker',false);
+  saving.press('Escape');
+  assert.deepEqual(saving.actions,[]);
 });

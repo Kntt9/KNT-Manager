@@ -1,5 +1,10 @@
 # KNT Manager
 
+## 3.1.2
+
+- Clicar no fundo ou soltar o mouse fora de uma janela mantém a janela aberta e preserva o que você digitou. Isso vale para Definir jogo, Adicionar conta e os demais diálogos do app.
+- Para sair, use os controles da própria janela ou a tecla Esc quando disponível.
+
 ## 3.1.1
 
 - Em Adicionar conta, a aba Senha espera o formulário oficial do Roblox carregar e preserva as alterações feitas à mão. A confirmação continua na janela do Roblox.

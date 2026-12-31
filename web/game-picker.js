@@ -33,7 +33,7 @@ let _gamePicker = null;
 function installGamePicker() {
   if (document.getElementById('m-game-picker')) return;
   const overlay = document.createElement('div'); overlay.className='overlay'; overlay.id='m-game-picker';
-  overlay.dataset.backdropClose='true';
+  overlay.dataset.escapeClose='true';
   overlay.innerHTML = `<div class="modal game-picker-modal">
     <div class="modal-title" data-i18n="rework.pickerTitle"></div>
     <div class="modal-sub" id="game-picker-account"></div>
@@ -153,7 +153,7 @@ async function applyGamePicker() {
   if (!removing && !validGameTarget(state.target)) return;
   state.busy=true;state.sequence++;clearTimeout(state.timer);
   const overlay=document.getElementById('m-game-picker');
-  overlay.dataset.backdropClose='false';
+  overlay.dataset.escapeClose='false';
   overlay.querySelectorAll('input,button').forEach(el=>el.disabled=true);
   const apply=document.getElementById('game-picker-apply');apply.textContent=t('rework.saving');
   const total=state.groupId ? 1 : state.ids.length;
@@ -169,7 +169,7 @@ async function applyGamePicker() {
   if (!state.groupId) render();
   if (_gamePicker!==state) return;
   state.busy=false;
-  overlay.dataset.backdropClose='true';
+  overlay.dataset.escapeClose='true';
   overlay.querySelectorAll('input,button').forEach(el=>el.disabled=false);
   apply.textContent=t('rework.pickerTitle');updateGamePickerSelection();
   if (state.groupId) {

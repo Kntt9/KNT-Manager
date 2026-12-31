@@ -29,7 +29,7 @@
 <div id="app-bg" aria-hidden="true"><div class="app-bg-photo" id="app-bg-photo"></div></div>
 <div id="titlebar">
   <div class="tb-brand">
-    <div class="tb-name">KNT Manager</div><b class="v-version">3.1.1</b>
+    <div class="tb-name">KNT Manager</div><b class="v-version">3.1.2</b>
     <span class="tb-version" id="tb-roblox-ver">-</span>
     <span class="tb-running" id="tb-running" data-i18n-title="nav.runningTitle" title="Roblox instances launched by KNT Manager and still running" style="display:none"></span>
   </div>
@@ -1007,7 +1007,7 @@
   <button class="btn btn-ghost" onclick="clearSelection()" data-i18n="common.cancel"><span class="material-icons-round" style="font-size:15px">close</span></button>
 </div>
 <!-- tracking region picker -->
-<div class="overlay" id="m-region-picker" data-backdrop-close="true">
+<div class="overlay" id="m-region-picker" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:660px;max-width:92vw">
     <div class="modal-title" data-i18n="tracking.regionTitle">Outline capture region</div>
     <div class="modal-sub" data-i18n="tracking.regionSub">Drag to outline one or more spots to capture. Click a spot to remove it. Leave empty to capture the full window.</div>
@@ -1023,7 +1023,7 @@
   </div>
 </div>
 <!-- confirm delete -->
-<div class="overlay" id="m-confirm-delete" data-backdrop-close="true">
+<div class="overlay" id="m-confirm-delete" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:320px">
     <div class="modal-title" id="m-confirm-delete-title" data-i18n="confirm.title">Are you sure?</div>
     <div class="modal-sub" id="m-confirm-delete-msg" data-i18n="confirm.sub">This action cannot be undone.</div>
@@ -1034,9 +1034,9 @@
   </div>
 </div>
 <!-- encryption unlock / setup modal -->
-<div class="overlay enc-overlay" id="m-enc" data-backdrop-close="false">
+<div class="overlay enc-overlay" id="m-enc" data-escape-close="false">
   <div class="modal enc-card" onclick="event.stopPropagation()">
-    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.1.1</b></div>
+    <div class="enc-logo"><img src="assets/knt-mark.svg" alt="">KNT Manager <b class="v-version">3.1.2</b></div>
     <div class="enc-title" id="enc-title" data-i18n="enc.title">Enter your encryption key</div>
     <div class="enc-sub" id="enc-desc" data-i18n="enc.desc">Enter the key you set to unlock your saved accounts.</div>
     <div class="enc-field">
@@ -1055,7 +1055,7 @@
   </div>
 </div>
 <!-- login modal -->
-<div class="overlay" id="m-login" data-backdrop-close="true">
+<div class="overlay" id="m-login" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()">
     <div class="modal-title" data-i18n="login.title">Add Account</div>
     <div class="modal-sub" style="margin-bottom:14px" data-i18n="login.subtitle">Cookies are encrypted and stay on this PC.</div>
@@ -1120,7 +1120,7 @@
   </div>
 </div>
 <!-- Package modal -->
-<div class="overlay" id="m-package" data-backdrop-close="false">
+<div class="overlay" id="m-package" data-escape-close="false">
   <div class="modal pm" onclick="event.stopPropagation()" style="width:760px;padding:0">
     <div class="pm-head">
       <div class="pm-title" id="pkg-modal-title" data-i18n="groups.titleNew">New group</div>
@@ -1167,7 +1167,7 @@
   </div>
 </div>
 <!-- Edit modal -->
-<div class="overlay" id="m-edit" data-backdrop-close="false">
+<div class="overlay" id="m-edit" data-escape-close="false">
   <div class="modal" onclick="event.stopPropagation()">
     <button class="modal-x" onclick="closeModal('m-edit')" data-i18n-aria="common.close" aria-label="Close">&times;</button>
     <header class="edit-head">
@@ -1238,7 +1238,7 @@
   </div>
 </div>
 <!-- launch modal -->
-<div class="overlay" id="m-launch" data-backdrop-close="true">
+<div class="overlay" id="m-launch" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:420px">
     <div class="modal-title" data-i18n="ui.startTitle">Start account</div>
     <div class="modal-sub" data-i18n="ui.startHint">Check the account and destination before starting.</div>
@@ -1251,7 +1251,7 @@
   </div>
 </div>
 <!-- trash modal -->
-<div class="overlay" id="m-trash" data-backdrop-close="true">
+<div class="overlay" id="m-trash" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:480px;max-width:92vw">
     <div class="modal-title" data-i18n="trash.title">Trash</div>
     <div class="modal-sub" id="trash-total">0 accounts</div>
@@ -1265,7 +1265,7 @@
   </div>
 </div>
 <!-- categories modal -->
-<div class="overlay" id="m-categories" data-backdrop-close="true">
+<div class="overlay" id="m-categories" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:440px;max-width:92vw">
     <div class="modal-title" data-i18n="cat.title">Categories</div>
     <div class="modal-sub" data-i18n="cat.sub">Organize accounts. Click a color dot to change it. Rename or delete any category — accounts are never removed with it.</div>
@@ -1281,7 +1281,7 @@
   </div>
 </div>
 <!-- server list modal -->
-<div class="overlay" id="m-servers" data-backdrop-close="true">
+<div class="overlay" id="m-servers" data-escape-close="true">
   <div class="modal srv-modal" onclick="event.stopPropagation()">
     <div class="srv-head">
       <div style="min-width:0">
@@ -1322,7 +1322,7 @@
   </div>
 </div>
 <!-- backup modal -->
-<div class="overlay" id="m-backup" data-backdrop-close="true">
+<div class="overlay" id="m-backup" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:360px">
     <div class="modal-title" id="bk-title" data-i18n="backup.titleCreate">Create backup</div>
     <div class="modal-sub" id="bk-desc" style="margin-bottom:0" data-i18n="backup.descCreate">Choose a password to protect the backup file.</div>
@@ -1351,8 +1351,8 @@
   </div>
 </div>
 
-<div class="overlay" id="m-distribute" data-backdrop-close="true"><div class="modal distribution-dialog"><button class="modal-x" onclick="closeModal('m-distribute')" data-i18n-aria="common.close" aria-label="Close">×</button><div class="modal-title" data-i18n="layout.distributeTitle">Distribute group</div><div class="modal-sub" id="distribute-group-name"></div><div class="distribution-policy"><span class="material-icons-round" aria-hidden="true">call_split</span><div><strong data-i18n="layout.distributePolicy">Different public servers</strong><p data-i18n="ui.groupHint"></p></div></div><div class="distribution-columns"><span data-i18n="layout.account">Account</span><span data-i18n="ui.destination">Destination</span></div><div id="distribute-members"></div><p class="field-hint" data-i18n="layout.distributeFetch">Servers are checked when you start. Accounts without a destination are not launched.</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('m-distribute')" data-i18n="common.cancel">Cancel</button><button class="btn btn-primary" id="distribute-start" data-i18n="ui.distribute">Distribute</button></div></div></div>
-<div class="overlay" id="m-key-change" data-backdrop-close="false">
+<div class="overlay" id="m-distribute" data-escape-close="true"><div class="modal distribution-dialog"><button class="modal-x" onclick="closeModal('m-distribute')" data-i18n-aria="common.close" aria-label="Close">×</button><div class="modal-title" data-i18n="layout.distributeTitle">Distribute group</div><div class="modal-sub" id="distribute-group-name"></div><div class="distribution-policy"><span class="material-icons-round" aria-hidden="true">call_split</span><div><strong data-i18n="layout.distributePolicy">Different public servers</strong><p data-i18n="ui.groupHint"></p></div></div><div class="distribution-columns"><span data-i18n="layout.account">Account</span><span data-i18n="ui.destination">Destination</span></div><div id="distribute-members"></div><p class="field-hint" data-i18n="layout.distributeFetch">Servers are checked when you start. Accounts without a destination are not launched.</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('m-distribute')" data-i18n="common.cancel">Cancel</button><button class="btn btn-primary" id="distribute-start" data-i18n="ui.distribute">Distribute</button></div></div></div>
+<div class="overlay" id="m-key-change" data-escape-close="false">
   <div class="modal">
     <button class="modal-x" onclick="if(!_savingKey)closeModal('m-key-change')" data-i18n-aria="common.close" aria-label="Close">×</button>
     <div class="modal-title" data-i18n="ui.keyChange">Change encryption password</div>
@@ -1369,10 +1369,10 @@
   </div>
 </div>
 <div class="rail-tip" id="rail-tip" hidden aria-hidden="true"></div>
-<div class="overlay" id="m-v-alerts" data-backdrop-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.alerts"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-alerts')"><span class="material-icons-round">close</span></button></header><div id="v-alerts"></div></section></div>
-<div class="overlay" id="m-v-space" data-backdrop-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.space"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-space')"><span class="material-icons-round">close</span></button></header><div id="v-space"></div></section></div>
-<div class="overlay" id="m-v-stream" data-backdrop-close="false"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.stream"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-stream')"><span class="material-icons-round">close</span></button></header><div id="v-stream"></div></section></div>
-<div class="overlay" id="m-jump" data-backdrop-close="true">
+<div class="overlay" id="m-v-alerts" data-escape-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.alerts"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-alerts')"><span class="material-icons-round">close</span></button></header><div id="v-alerts"></div></section></div>
+<div class="overlay" id="m-v-space" data-escape-close="true"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.space"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-space')"><span class="material-icons-round">close</span></button></header><div id="v-space"></div></section></div>
+<div class="overlay" id="m-v-stream" data-escape-close="false"><section class="modal v-modal"><header><h2 class="modal-title" data-i18n="v3.stream"></h2><button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-v-stream')"><span class="material-icons-round">close</span></button></header><div id="v-stream"></div></section></div>
+<div class="overlay" id="m-jump" data-escape-close="true">
   <div class="modal jump-box">
     <header><h2 class="modal-title" data-i18n="nav.jump">Go to a page</h2>
       <button class="btn btn-ghost" data-i18n-aria="common.close" onclick="closeModal('m-jump')"><span class="material-icons-round">close</span></button>
@@ -1385,7 +1385,7 @@
     <footer data-i18n="nav.keys"></footer>
   </div>
 </div>
-<div class="overlay" id="m-text-input" data-backdrop-close="true">
+<div class="overlay" id="m-text-input" data-escape-close="true">
   <div class="modal"><div class="modal-title" id="ui-text-title" data-i18n="ui.prompt">Enter a value</div>
     <form id="ui-text-form"><div class="field"><input id="ui-text-value" style="width:100%" aria-label="Value"/><textarea id="ui-text-area" hidden aria-label="JSON"></textarea></div>
       <div class="modal-actions"><button type="button" class="btn btn-ghost" onclick="closeModal('m-text-input')" data-i18n="common.cancel">Cancel</button><button class="btn btn-primary" data-i18n="common.save">Save</button></div>
@@ -1405,7 +1405,7 @@
 <script src="assets/v3.js"></script>
 <script src="assets/hub.js"></script>
 <!-- help modal -->
-<div class="overlay" id="m-help" data-backdrop-close="true">
+<div class="overlay" id="m-help" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:380px">
     <div class="modal-title" data-i18n="help.title">How to use</div>
     <div style="display:flex;flex-direction:column;gap:10px;margin:14px 0">
@@ -1460,7 +1460,7 @@
   </div>
 </div>
 <!-- auto layout -->
-<div class="overlay" id="m-layout" data-backdrop-close="true">
+<div class="overlay" id="m-layout" data-escape-close="true">
   <div class="modal" onclick="event.stopPropagation()" style="width:480px">
     <div class="modal-title" data-i18n="layoutModal.title">Auto layout</div>
     <div class="modal-sub" style="margin-bottom:0" data-i18n="layoutModal.sub">Lines your running Roblox windows up on this screen. Minimized windows are skipped.</div>

@@ -5978,35 +5978,7 @@ async function refreshMultiStatus() {
   paintProtectSignIn();
 }
 
-// A click can target the backdrop when a selection starts inside a dialog.
-// Require one short, uninterrupted primary press on the same top backdrop.
-function installBackdropDismissal() {
-  let press = null;
-  const reset = () => { press = null; };
-  const matches = e => press && e.pointerId === press.id && e.target === press.overlay
-    && Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 5;
-  document.addEventListener('pointerdown', e => {
-    reset();
-    if (e.button !== 0 || !e.isPrimary || e.target.dataset?.backdropClose !== 'true') return;
-    if (e.target === KntUi.top()) press = {overlay:e.target, id:e.pointerId, x:e.clientX, y:e.clientY};
-  }, true);
-  document.addEventListener('pointermove', e => {
-    if (press && !matches(e)) reset();
-  }, true);
-  document.addEventListener('pointercancel', reset, true);
-  document.addEventListener('knt:dialog-closed', reset, true);
-  window.addEventListener('blur', reset);
-  document.addEventListener('pointerup', e => {
-    const overlay = matches(e) && press.overlay;
-    reset();
-    if (!overlay || e.button !== 0 || overlay !== KntUi.top() || overlay.dataset.backdropClose !== 'true') return;
-    if (overlay.id === 'm-login') cancelLogin();
-    else if (overlay.id === 'm-launch') cancelLaunchOrClose();
-    else if (overlay.id === 'm-region-picker') closeRegionPicker();
-    else closeModal(overlay.id);
-  }, true);
-}
-installBackdropDismissal();
+// Backdrops never dismiss dialogs. Only explicit actions and eligible Escape shortcuts do.
 document.addEventListener('keydown', e => {
   // Ctrl/Cmd+F opens native-style find on the logs page.
   if (!KntUi.top() && (e.ctrlKey || e.metaKey) && (e.key === 'f' || e.key === 'F') && document.getElementById('page-logs')?.classList.contains('active')) {
@@ -6031,7 +6003,7 @@ document.addEventListener('keydown', e => {
     } else {
       if (modal?.id === 'm-launch') { e.preventDefault(); cancelLaunchOrClose(); }
       else if (modal?.id === 'm-login') cancelLogin();
-      else if (modal && modal.dataset.backdropClose === 'true') closeModal(modal.id);
+      else if (modal && modal.dataset.escapeClose === 'true') closeModal(modal.id);
     }
   }
   if ((e.ctrlKey || e.metaKey) && e.key === 's' && KntUi.top()?.id === 'm-edit') {

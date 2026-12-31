@@ -107,47 +107,34 @@ test('clearing a saved single-account game allows removal and clears the cached 
   assert.equal(get('game-picker-apply').disabled,true);
 });
 
-test('picker closes only on a complete primary press on the backdrop', () => {
-  const listeners = {}, closed = [];
-  const overlay = {dataset:{}, addEventListener(){}};
+test('picker ignores backdrop clicks and drags but still accepts Cancel', () => {
+  const listeners = {}, closed = [], fields = {};
+  const listen = (type, fn) => (listeners[type] ??= []).push(fn);
+  const overlay = {dataset:{}, addEventListener:listen};
   const document = {
-    getElementById:id=>id==='m-game-picker'?null:{},
-    createElement:()=>overlay, body:{append(){}},
-    addEventListener(type,fn){listeners[type]=fn;}
+    getElementById:id=>id==='m-game-picker'?null:(fields[id] ??= {}),
+    createElement:()=>overlay, body:{append(){}}, addEventListener:listen
   };
   const h = harness({document,window:document,KntUi:{top:()=>overlay},closeModal:id=>closed.push(id)});
   h.installGamePicker();
   const renderer = readFileSync(new URL('../src/renderer.js', import.meta.url),'utf8');
-  const start = renderer.indexOf('function installBackdropDismissal()');
-  const end = renderer.indexOf('installBackdropDismissal();',start);
-  vm.runInContext(renderer.slice(start,end)+'installBackdropDismissal();',h);
-  const outside = {target:overlay,button:0,isPrimary:true,pointerId:1,clientX:100,clientY:20};
-  for (const event of ['pointercancel','blur','knt:dialog-closed']) {
-    listeners.pointerdown(outside);
-    listeners[event]();
-    listeners.pointerup(outside);
+  const start = renderer.indexOf('async function refreshMultiStatus()');
+  const end = renderer.indexOf('let chartTab =',start);
+  assert.ok(start >= 0 && end > start);
+  vm.runInContext(renderer.slice(start,end),h);
+  const fire = (type,target) => {
+    const event = {target,button:0,isPrimary:true,pointerId:1,clientX:100,clientY:20};
+    for (const handler of listeners[type] || []) handler(event);
+    overlay['on'+type]?.(event);
+  };
+  for (const startTarget of [overlay, fields['game-picker-target']]) {
+    fire('pointerdown',startTarget);
+    fire('mousedown',startTarget);
+    fire('pointerup',overlay);
+    fire('mouseup',overlay);
+    fire('click',overlay);
+    assert.deepEqual(closed,[]);
   }
-  listeners.pointerdown(outside);
-  listeners.pointermove({...outside,clientY:60});
-  listeners.pointerup(outside);
-  listeners.pointerdown(outside);
-  listeners.pointerup({...outside,pointerId:2});
-  listeners.pointerdown(outside);
-  overlay.dataset.backdropClose='false';
-  listeners.pointerup(outside);
-  overlay.dataset.backdropClose='true';
-  assert.doesNotMatch(readFileSync(new URL('../src/index.html', import.meta.url),'utf8'), /onclick="if\(event.target===this\)/);
-  assert.equal(overlay.onclick,undefined);
-  const inside = {...outside,target:{}};
-  listeners.pointerdown(inside);
-  listeners.pointerup(outside);
-  listeners.pointerdown(outside);
-  listeners.pointerup(inside);
-  listeners.pointerdown(outside);
-  listeners.pointercancel();
-  listeners.pointerup(outside);
-  assert.deepEqual(closed,[]);
-  listeners.pointerdown(outside);
-  listeners.pointerup(outside);
+  fields['game-picker-cancel'].onclick();
   assert.deepEqual(closed,['m-game-picker']);
 });

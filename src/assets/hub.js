@@ -52,7 +52,7 @@ const Hub = (()=>{
     let wrap=$(id);
     if(!wrap){
       wrap=document.createElement('div');
-      wrap.id=id;wrap.className='overlay';wrap.dataset.backdropClose='true';
+      wrap.id=id;wrap.className='overlay';wrap.dataset.escapeClose='true';
       document.body.append(wrap);
     }
     wrap.innerHTML=`<section class="modal hub-modal"><header><h2 class="modal-title">${esc(heading)}</h2>${action('close','close',t('common.close'))}</header>${markup}</section>`;
