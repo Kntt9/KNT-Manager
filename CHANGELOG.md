@@ -2,6 +2,7 @@
 
 ## 3.1.2
 
+- Na aba Senha, o preenchimento automático remove espaços no início da senha e preserva os do meio e do fim. Se você baixou a 3.1.2 antes desta correção, baixe o arquivo novamente.
 - Clicar no fundo ou soltar o mouse fora de uma janela mantém a janela aberta e preserva o que você digitou. Isso vale para Definir jogo, Adicionar conta e os demais diálogos do app.
 - Para sair, use os controles da própria janela ou a tecla Esc quando disponível.
 

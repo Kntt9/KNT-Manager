@@ -24,9 +24,9 @@ test('credentials are only sent when both fields are usable', () => {
   assert.equal(h.creds('Player', '   '), null, 'a blank password is still blank');
 });
 
-test('username is trimmed, password is passed through untouched', () => {
+test('username is trimmed and only leading whitespace is removed from password', () => {
   const h = harness();
-  assert.deepEqual({...h.creds('  PlayerOne  ', ' pa ss ')}, {username: 'PlayerOne', password: ' pa ss '});
+  assert.deepEqual({...h.creds('  PlayerOne  ', ' pa ss ')}, {username: 'PlayerOne', password: 'pa ss '});
   assert.deepEqual({...h.creds('PlayerOne', 'x'.repeat(256))}, {username: 'PlayerOne', password: 'x'.repeat(256)});
   assert.equal(h.creds('PlayerOne', 'x'.repeat(257)), null);
   assert.equal(h.creds('u'.repeat(129), 'pass'), null);
@@ -81,7 +81,7 @@ test('password validation blocks empty launches and browser mode ignores hidden 
   assert.equal(pass.value,'');
   assert.match(statuses.at(-1)[1],/login.openFailed/);
   h.loginTab('password');
-  pass.value='x'.repeat(3);
+  pass.value=' \u00a0'+'x'.repeat(3);
   await Promise.all([h.startBrowserLogin(),h.startBrowserLogin()]);
   assert.equal(calls.length,2);
   assert.equal(calls[1].username,'Example');
@@ -131,6 +131,20 @@ test('login waits for visible fields, survives a remount and stops after stabili
   assert.equal(p.inputs[1].value,'Example');
   assert.deepEqual(p.inputs[2].events,['input','change']);
   assert.equal(p.active(),false);
+});
+
+test('prefill corrects a leading space added by the page without replacing different text',()=>{
+  const p=page();
+  const user=new p.Input('text'), pass=new p.Input('password');
+  p.inputs.push(user,pass);
+  p.step();
+  const expected=pass.value;
+  pass.value=' '+expected;
+  p.step();
+  assert.equal(pass.value,expected);
+  pass.value=' '+expected+' ';
+  p.step();
+  assert.equal(pass.value,' '+expected+' ');
 });
 
 test('login leaves user edits alone and ignores other origins and routes',()=>{

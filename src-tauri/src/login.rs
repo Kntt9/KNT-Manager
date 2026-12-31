@@ -254,17 +254,25 @@ const PREFILL_TAIL: &str = r#"
     var user = candidates.find(el => el.matches('#login-username, [name="username" i], [autocomplete~="username"]'))
       || (candidates.length === 1 ? candidates[0] : null);
     if (!user) { stable = 0; return; }
-    if ((user.value && user.value !== creds.username) || (pass.value && pass.value !== creds.password)) return stop();
+    if (user.value && user.value !== creds.username) return stop();
+    // A remounted field may contain a leading space. Trusted edits already stop
+    // this timer. Only repair a value matching the supplied text after trimStart.
+    const canFillPassword = () => {
+      const current = pass.value.trimStart();
+      return !current || current === creds.password;
+    };
+    if (!canFillPassword()) return stop();
 
     // React can replace both nodes during hydration. Re-check the live fields
     // for a short interval, without dispatching events for unchanged values.
-    if (user.value && pass.value) {
+    if (user.value && pass.value === creds.password) {
       if (++stable >= 6) stop();
       return;
     }
     stable = 0;
     if (!user.value) setNativeValue(user, creds.username);
-    if (user.value === creds.username && pass.isConnected && !pass.value && onLoginPage()) {
+    if (user.value === creds.username && pass.isConnected && onLoginPage()
+        && pass.value !== creds.password && canFillPassword()) {
       setNativeValue(pass, creds.password);
     }
   }

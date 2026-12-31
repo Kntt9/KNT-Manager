@@ -3608,10 +3608,9 @@ function openLogin() {
 // Only the Password tab supplies credentials to the official login window.
 function normalizeLoginCreds(username, password) {
   const user = (username || '').trim();
-  const pass = password || '';
-  // Whitespace-only counts as blank on both sides (a password made only of
-  // spaces is a typo, not a secret), but a real password is never trimmed.
-  if (!user || !pass.trim()) return null;
+  // The Password tab ignores leading whitespace, preserving internal and trailing spaces.
+  const pass = (password || '').trimStart();
+  if (!user || !pass) return null;
   if (user.length > 128 || pass.length > 256) return null;
   return { username: user, password: pass };
 }
